@@ -4,6 +4,22 @@
 
 Check passengers' IDs at the airstair against the trip sheet, the way an airline gate does, without sending anything anywhere.
 
+<p>
+  <img src="docs/screenshots/phone-top.png" width="250" alt="Trip sheet read (all 6 found), scan buttons, and the dispatch report">
+  <img src="docs/screenshots/phone-lists.png" width="250" alt="Check these, Expected, Add to trip, and Boarded lists">
+  <img src="docs/screenshots/phone-check-id.png" width="250" alt="Check ID by hand, prefilled from the trip sheet">
+</p>
+
+<details>
+<summary>Tablet / laptop and dark mode</summary>
+<p>
+  <img src="docs/screenshots/tablet.png" width="640" alt="Two-column layout on a tablet or laptop">
+  <img src="docs/screenshots/phone-dark.png" width="250" alt="Dark mode on a phone">
+</p>
+</details>
+
+<sub>Screenshots use fictional passengers and are regenerated from the real app with <code>npm run screenshots</code>.</sub>
+
 1. **Trip sheet: who's expected.** Take a photo of the trip sheet.
    - On-device OCR finds every `Name (Female - 3/7/81)` line. It ignores checkboxes and lists people repeated across legs only once.
    - If the sheet shows a count like **Pax (24)**, the app checks it found that many and warns if not.
@@ -72,6 +88,7 @@ npm test            # unit tests (synthetic data)
 npm run build       # writes index.html from src/ (downloads the OCR model once into build/)
 npm run e2e         # headless Chrome; `npm run e2e -- webkit` for Safari's engine
 npm run eval-real   # scores real samples in training-data/ (prints only pass/fail + counts)
+npm run screenshots # regenerates docs/screenshots/ from index.html (fictional data); run after UI changes
 ```
 
 - `src/parse.js`: trip-sheet, AAMVA barcode, and MRZ parsing, plus matching. Pure functions.

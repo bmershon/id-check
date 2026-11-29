@@ -41,6 +41,12 @@ header h1 { font-size: 20px; font-weight: 700; margin: 0; flex: 1; white-space: 
 header h1::before { flex: none; content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--yellow); box-shadow: 0 0 0 3px rgba(255,194,32,.35); }
 header button.small { flex: none; padding-inline: 12px; background: transparent; color: #fff; border-color: rgba(255,255,255,.7); }
 .tally { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+/* Phones: counters get their own row under the title instead of stacking into a tall column. */
+@media (max-width: 560px) {
+  header { flex-wrap: wrap; row-gap: 8px; }
+  header .tally { order: 3; flex-basis: 100%; justify-content: flex-start; }
+  header .tally:empty { display: none; }
+}
 .pill { font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 99px; white-space: nowrap; }
 header .pill { background: #fff; color: #004f9a; }
 header .pill.a, header .pill.b { background: var(--yellow); color: var(--on-yellow); }
