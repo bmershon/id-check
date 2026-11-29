@@ -134,6 +134,7 @@ textarea { min-height: 180px; font: 14px/1.5 ui-monospace, Menlo, monospace; res
 .err { color: var(--red); font-size: 14px; min-height: 1em; }
 [hidden] { display: none !important; }
 .warnline { color: var(--amber); font-weight: 600; }
+.tag.join { background: var(--blue-bg); color: var(--primary); }
 </style>
 </head>
 <body>
@@ -149,7 +150,7 @@ textarea { min-height: 180px; font: 14px/1.5 ui-monospace, Menlo, monospace; res
       <div class="row">
         <label class="btn primary" for="sheet-photo">Photo of trip sheet</label>
         <input type="file" id="sheet-photo" accept="image/*" capture="environment" multiple>
-        <button id="add-person">Add passenger</button>
+        <button id="add-person" title="Someone joining who is not on the manifest">Add passenger</button>
         <button id="paste-open">Paste list</button>
       </div>
       <div class="muted" id="sheet-status" style="margin-top:8px"></div>

@@ -9,7 +9,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 // ---------- state (memory only) ----------
-let sheet = []; // { uid, name, sex, dob, uncertain }
+let sheet = []; // { uid, name, sex, dob, uncertain, joining } — joining: added by hand, not on the manifest
 let scans = []; // { sid, id, res: null | 'accept' | 'add' | 'reject', edited }
 let nextSid = 1, nextUid = 1;
 const key = (e) => e.uid;
@@ -20,7 +20,7 @@ function addEntries(list) {
   let n = 0;
   for (const p of list) {
     if (!p || sheet.some((e) => sameKey(e) === sameKey(p))) continue;
-    sheet.push({ uid: nextUid++, name: p.name, sex: p.sex, dob: p.dob, uncertain: !!p.uncertain });
+    sheet.push({ uid: nextUid++, name: p.name, sex: p.sex, dob: p.dob, uncertain: !!p.uncertain, joining: !!p.joining });
     n++;
   }
   return n;
@@ -58,7 +58,7 @@ const notes = (arr) => (arr && arr.length ? `<div class="note">${arr.map(esc).jo
 function render() {
   const d = derive();
   const li = (dot, who, actions, edit) => `<li><span class="dot ${dot}"></span><div class="who${edit ? ' tap' : ''}"${edit ? ` data-edit="${edit}"` : ''}>${who}</div>${actions || ''}</li>`;
-  const flag = (e) => (e.uncertain ? ' <span class="tag">check spelling</span>' : '');
+  const flag = (e) => (e.uncertain ? ' <span class="tag">check spelling</span>' : '') + (e.joining ? ' <span class="tag join">joining · not on manifest</span>' : '');
   const list = (el, items, empty) => { $(el).innerHTML = items.length ? items.join('') : `<li class="empty">${empty}</li>`; };
 
   list('l-check', d.check.map(({ s, e, issues, docOnly }) => li('a',
@@ -95,20 +95,22 @@ function render() {
   $('tally').innerHTML = [
     sheet.length ? `<span class="pill g">${d.ok.length}/${sheet.length} boarded</span>` : '',
     d.check.length ? `<span class="pill a">${d.check.length} to check</span>` : '',
-    d.add.length ? `<span class="pill b">${d.add.length} to add</span>` : '',
+    (d.add.length + d.ok.filter(({ e }) => e.joining).length) ? `<span class="pill b">${d.add.length + d.ok.filter(({ e }) => e.joining).length} to add</span>` : '',
   ].join('');
 
   const unsure = sheet.filter((e) => e.uncertain).length;
   $('sheet-count').textContent = sheet.length ? `· ${sheet.length} passengers` : '';
   if (!sheetBusy) {
     const msgs = [];
-    if (expected && sheet.length < expected) msgs.push(`⚠️ Found ${sheet.length} of the ${expected} passengers the sheet lists. Add the missing ${expected - sheet.length} by hand, or retake a closer, flatter photo.`);
-    else if (expected && sheet.length > expected) msgs.push(`⚠️ Found ${sheet.length} but the sheet lists ${expected}. Look for duplicates or misreads.`);
+    const onManifest = sheet.filter((e) => !e.joining).length, joining = sheet.length - onManifest;
+    if (expected && onManifest < expected) msgs.push(`⚠️ Found ${onManifest} of the ${expected} passengers the sheet lists. Retake a closer, flatter photo, or use Paste list for the missing ${expected - onManifest}.`);
+    else if (expected && onManifest > expected) msgs.push(`⚠️ Found ${onManifest} but the sheet lists ${expected}. Look for duplicates or misreads.`);
     else if (expected) msgs.push(`✓ All ${expected} passengers on the sheet found.`);
+    if (joining) msgs.push(`+${joining} joining (not on manifest — will be listed under Add to trip once their ID is checked).`);
     if (unsure) msgs.push(`${unsure} name${unsure > 1 ? 's' : ''} marked “check spelling”.`);
     if (sheet.length) msgs.push('Tap any name to fix it.');
     $('sheet-status').textContent = msgs.join(' ');
-    $('sheet-status').classList.toggle('warnline', !!expected && sheet.length !== expected);
+    $('sheet-status').classList.toggle('warnline', !!expected && onManifest !== expected);
   }
 
   $('report').textContent = reportText(d);
@@ -117,9 +119,14 @@ function render() {
   return d;
 }
 
+// Dispatch needs: manifest passengers who didn't show, and everyone flying who isn't on the manifest —
+// scanned IDs that matched no one, plus people added by hand ("joining") once their ID is checked.
+// A joining passenger who never shows wasn't on the manifest, so they're left out entirely.
 function reportText(d) {
-  const out = [`DID NOT SHOW (${d.wait.length})`, ...(d.wait.length ? d.wait.map(formatEntry) : ['None'])];
-  out.push('', `ADD TO TRIP (${d.add.length})`, ...(d.add.length ? d.add.map(({ s }) => idEntry(s.id)) : ['None']));
+  const noShow = d.wait.filter((e) => !e.joining);
+  const add = [...d.ok.filter(({ e }) => e.joining).map(({ s }) => idEntry(s.id)), ...d.add.map(({ s }) => idEntry(s.id))];
+  const out = [`DID NOT SHOW (${noShow.length})`, ...(noShow.length ? noShow.map(formatEntry) : ['None'])];
+  out.push('', `ADD TO TRIP (${add.length})`, ...(add.length ? add : ['None']));
   return out.join('\n');
 }
 
@@ -421,11 +428,11 @@ function openEditor(target) {
   if (!isId && kind !== 'new' && !e && !s) return;
   edTarget = { kind, e, s };
   const idLike = !!s || isId;
-  $('ed-title').textContent = s ? 'Fix scanned ID' : isId ? 'Check ID by hand' : e ? 'Edit trip-sheet entry' : 'Add passenger';
+  $('ed-title').textContent = s ? 'Fix scanned ID' : isId ? 'Check ID by hand' : e ? (e.joining ? 'Edit joining passenger' : 'Edit trip-sheet entry') : 'Add joining passenger';
   $('ed-sub').textContent = s ? `${docLabel(s.id)} — fix anything the scanner misread.`
     : pre ? 'Filled in from the trip sheet. Compare with the ID in hand and correct anything that differs.'
     : isId ? 'Type the name, sex and birth date exactly as printed on the ID.'
-    : e ? 'How this person is listed on the trip sheet (not their ID).' : 'Add someone who is expected on the trip.';
+    : e ? 'How this person is listed on the trip sheet (not their ID).' : 'Someone joining who is not on the manifest. Once their ID is checked they’ll be listed under Add to trip.';
   $('ed-one').hidden = idLike;
   $('ed-three').hidden = !idLike;
   const t = pre ? pre.name.trim().split(/\s+/) : [];
@@ -481,7 +488,7 @@ $('ed-form').addEventListener('submit', (ev) => {
     const name = $('ed-name').value.replace(/\s+/g, ' ').trim();
     if (!name) return err('Name is required.');
     if (kind === 'new') {
-      if (!addEntries([{ name, sex: edSex, dob }])) return err('That person is already on the list.');
+      if (!addEntries([{ name, sex: edSex, dob, joining: true }])) return err('That person is already on the list.');
     } else Object.assign(e, { name, sex: edSex, dob, uncertain: false });
   }
   ed.close();

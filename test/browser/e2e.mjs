@@ -81,6 +81,10 @@ await page.fill('#ed-dob', '01/18/1956');
 await page.click('#ed-form button[type=submit]');
 console.log('  check-these: ' + (await page.textContent('#l-check')).replace(/\s+/g, ' ').trim());
 await page.click('#l-check [data-act=accept]');
+// Zed was added by hand (joining, not on the manifest): check their ID -> must be reported under ADD TO TRIP.
+await page.click('#l-wait li:has-text("Zed Test") [data-act=checkid]');
+await page.click('#ed-form button[type=submit]');
+console.log('  status: ' + await page.textContent('#sheet-status'));
 // Type in an ID from scratch for someone not on the sheet
 await page.click('#type-id');
 await page.fill('#ed-first', 'Mia'); await page.fill('#ed-last', 'Walk');
@@ -93,7 +97,7 @@ await page.screenshot({ path: OUT + `shot-${which}.png`, fullPage: true });
 const bad = errors.filter((e) => !/Estimating resolution/.test(e));
 console.log('errors:', bad.length ? bad : 'none');
 const report = await page.textContent('#report');
-const pass = !bad.length && /DID NOT SHOW \(1\)\nZed Test \(Male - 1\/2\/1990\)/.test(report) && /ADD TO TRIP \(2\)\nJon Smith \(Male - 1\/1\/1990\)\nMia Walk \(Female - 5\/5\/2005\)/.test(report);
+const pass = !bad.length && /DID NOT SHOW \(0\)\nNone/.test(report) && /ADD TO TRIP \(3\)\nZed Test \(Male - 1\/2\/1990\)\nJon Smith \(Male - 1\/1\/1990\)\nMia Walk \(Female - 5\/5\/2005\)/.test(report);
 console.log(pass ? 'PASS' : 'FAIL');
 process.exitCode = pass ? 0 : 1;
 await browser.close();
