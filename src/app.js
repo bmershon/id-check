@@ -11,7 +11,6 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 // ---------- state (memory only) ----------
 let sheet = []; // { uid, name, sex, dob, uncertain }
 let scans = []; // { sid, id, res: null | 'accept' | 'add' | 'reject', edited }
-let manual = new Set(); // sheet uids boarded by hand
 let nextSid = 1, nextUid = 1;
 const key = (e) => e.uid;
 const sameKey = (e) => normName(e.name) + '|' + (e.dob || '');
@@ -44,16 +43,13 @@ function derive() {
     if (issues.length && s.res !== 'accept') check.push({ s, e, issues, docOnly: m.status === 'match' });
     else ok.push({ s, e, notes: [...info, ...(s.res === 'accept' ? issues : [])] });
   }
-  for (const e of sheet) {
-    if (manual.has(key(e)) && !claimed.has(key(e))) { claimed.add(key(e)); ok.push({ e, manual: true, notes: [] }); }
-  }
   const wait = sheet.filter((e) => !claimed.has(key(e)));
   return { check, add, ok, wait };
 }
 
 // ---------- rendering ----------
 const docLabel = (id) =>
-  id.kind === 'license' ? `${id.issuer || id.country} license${id.docTail ? ' ··' + id.docTail : ''}`
+  id.kind === 'typed' ? 'ID typed in by hand' : id.kind === 'license' ? `${id.issuer || id.country} license${id.docTail ? ' ··' + id.docTail : ''}`
     : `${id.country} ${id.kind}${id.docTail ? ' ··' + id.docTail : ''}`;
 const idSub = (id) => [sexWord(id.sex), fmtDate(id.dob)].filter(Boolean).join(' · ');
 const entrySub = (e) => [sexWord(e.sex), fmtDate(e.dob)].filter(Boolean).join(' · ') || 'name only';
@@ -76,7 +72,7 @@ function render() {
 
   list('l-wait', d.wait.map((e) => li('m',
     `<b>${esc(e.name)}</b>${flag(e)} <span class="sub">${esc(entrySub(e))}</span>`,
-    `<button class="small" data-act="manual" data-key="${e.uid}" title="ID checked by hand">Boarded</button>`, `e:${e.uid}`)),
+    `<button class="small" data-act="checkid" data-key="${e.uid}" title="Scanner won't read it? Check the ID by hand">Check ID</button>`, `e:${e.uid}`)),
     sheet.length ? 'Everyone on the sheet is accounted for.' : 'Add the trip sheet above.');
 
   list('l-add', d.add.map(({ s, problems }) => li('b',
@@ -84,10 +80,12 @@ function render() {
      <div class="sub">${esc(docLabel(s.id))}${s.res === 'add' ? ' · marked different person' : ''}${s.edited ? ' · edited' : ''}</div>${notes(problems)}`,
     `<button class="small" data-act="erase" data-sid="${s.sid}">Erase</button>`, `s:${s.sid}`)), 'No one to add.');
 
-  list('l-ok', d.ok.map(({ s, e, manual: man, notes: n }) => li('g',
-    `<b>${esc(e.name)}</b>${flag(e)} <span class="sub">${esc(entrySub(e))}</span>
-     <div class="sub">${man ? 'ID checked by hand' : esc(docLabel(s.id)) + (s.res === 'accept' ? ' · accepted' : '')}</div>${notes(n)}`,
-    `<button class="small" data-act="${man ? 'unmanual' : 'erase'}" data-${man ? 'key' : 'sid'}="${man ? e.uid : s.sid}">Undo</button>`, `e:${e.uid}`)),
+  // Boarded rows show what the ID says (tap to fix a misread) and the trip-sheet line it matched (tap to edit).
+  list('l-ok', d.ok.map(({ s, e, notes: n }) => li('g',
+    `<span class="tap" data-edit="s:${s.sid}"><b>${esc(idDisplayName(s.id))}</b> <span class="sub">${esc(idSub(s.id))}</span></span>
+     <div class="sub">${esc(docLabel(s.id))}${s.res === 'accept' ? ' · accepted' : ''}${s.edited ? ' · edited' : ''}</div>
+     <div class="sub tap" data-edit="e:${e.uid}">Trip sheet: ${esc(formatEntry(e))}${flag(e)}</div>${notes(n)}`,
+    `<button class="small" data-act="erase" data-sid="${s.sid}">Undo</button>`)),
     'No one yet.');
 
   $('n-check').textContent = d.check.length || '';
@@ -359,8 +357,7 @@ document.addEventListener('click', (ev) => {
   switch (b.dataset.act) {
     case 'accept': case 'add': case 'reject': s.res = b.dataset.act; break;
     case 'erase': scans = scans.filter((x) => x !== s); break;
-    case 'manual': manual.add(+b.dataset.key); break;
-    case 'unmanual': manual.delete(+b.dataset.key); break;
+    case 'checkid': openEditor('id:' + b.dataset.key); return;
   }
   render();
 });
@@ -382,14 +379,15 @@ $('copy-report').addEventListener('click', async () => {
 
 $('clear-all').addEventListener('click', () => {
   if (!confirm('Erase the trip sheet and all scans?')) return;
-  scans = []; sheet = []; manual = new Set(); votes = new Map();
+  scans = []; sheet = []; votes = new Map();
   $('banner').classList.remove('on');
   render();
 });
 window.addEventListener('beforeunload', (e) => { if (scans.length) { e.preventDefault(); e.returnValue = ''; } });
 
 // ---------- edit one person ----------
-// target: 'e:<uid>' (trip-sheet entry), 's:<sid>' (scanned ID), or 'new' (add a passenger by hand)
+// target: 'e:<uid>' trip-sheet entry · 's:<sid>' scanned ID · 'new' add a passenger to the sheet
+//         'id' / 'id:<uid>' type in an ID by hand (optionally prefilled from that sheet entry)
 const ed = $('editor');
 let edTarget = null, edSex = null, dobManual = false;
 
@@ -407,24 +405,35 @@ function openEditor(target) {
   const [kind, idStr] = target.split(':');
   const e = kind === 'e' ? sheet.find((x) => x.uid === +idStr) : null;
   const s = kind === 's' ? scans.find((x) => x.sid === +idStr) : null;
-  if (kind !== 'new' && !e && !s) return;
+  const isId = kind === 'id';
+  const pre = isId && idStr ? sheet.find((x) => x.uid === +idStr) : null;
+  if (!isId && kind !== 'new' && !e && !s) return;
   edTarget = { kind, e, s };
-  $('ed-title').textContent = s ? 'Fix scanned ID' : e ? 'Edit passenger' : 'Add passenger';
-  $('ed-sub').textContent = s ? `${docLabel(s.id)} — fix anything the scanner misread.` : e ? 'As it appears on the trip sheet.' : 'Add someone to the trip sheet list.';
-  $('ed-one').hidden = !!s;
-  $('ed-three').hidden = !s;
+  const idLike = !!s || isId;
+  $('ed-title').textContent = s ? 'Fix scanned ID' : isId ? 'Check ID by hand' : e ? 'Edit trip-sheet entry' : 'Add passenger';
+  $('ed-sub').textContent = s ? `${docLabel(s.id)} — fix anything the scanner misread.`
+    : pre ? 'Filled in from the trip sheet. Compare with the ID in hand and correct anything that differs.'
+    : isId ? 'Type the name, sex and birth date exactly as printed on the ID.'
+    : e ? 'How this person is listed on the trip sheet (not their ID).' : 'Add someone who is expected on the trip.';
+  $('ed-one').hidden = idLike;
+  $('ed-three').hidden = !idLike;
+  const t = pre ? pre.name.trim().split(/\s+/) : [];
+  const nm = s ? s.id : pre ? { first: t[0] || '', middle: t.slice(1, -1).join(' '), last: t.length > 1 ? t.at(-1) : '' } : {};
   $('ed-name').value = e ? e.name : '';
-  $('ed-first').value = s ? s.id.first : '';
-  $('ed-middle').value = s ? s.id.middle : '';
-  $('ed-last').value = s ? s.id.last : '';
-  setSex((s ? s.id : e)?.sex);
-  $('ed-dob').value = dobText((s ? s.id : e)?.dob);
+  $('ed-first').value = nm.first || '';
+  $('ed-middle').value = nm.middle || '';
+  $('ed-last').value = nm.last || '';
+  const src = s ? s.id : pre || e;
+  setSex(src?.sex);
+  $('ed-dob').value = dobText(src?.dob);
   dobManual = false;
   $('ed-err').textContent = '';
-  $('ed-delete').hidden = kind === 'new';
-  $('ed-delete').textContent = s ? 'Erase scan' : 'Remove from list';
+  $('ed-delete').hidden = kind === 'new' || isId;
+  $('ed-delete').textContent = s ? 'Erase scan' : 'Remove from trip sheet';
+  $('ed-save').textContent = isId ? 'Save — check in' : 'Save';
   ed.showModal();
   if (kind === 'new') $('ed-name').focus();
+  if (isId && !pre) $('ed-first').focus();
 }
 
 ed.querySelectorAll('[data-sex]').forEach((b) => b.addEventListener('click', () => setSex(b.dataset.sex)));
@@ -445,12 +454,18 @@ $('ed-form').addEventListener('submit', (ev) => {
   const dob = dobRaw ? parseDob(dobRaw) : null;
   if (dobRaw && !dob) return err('Birth date should look like 03/07/1981.');
   const { kind, e, s } = edTarget;
-  if (s) {
+  if (s || kind === 'id') {
     const first = $('ed-first').value.trim(), middle = $('ed-middle').value.trim(), last = $('ed-last').value.trim();
     if (!last) return err('Last name is required.');
-    if (!dob) return err('Birth date is required for a scanned ID.');
-    s.id = { ...s.id, first, middle, last, sex: edSex, dob };
-    s.edited = true;
+    if (!dob) return err('Birth date is required for an ID.');
+    if (s) {
+      s.id = { ...s.id, first, middle, last, sex: edSex, dob };
+      s.edited = true;
+    } else {
+      ed.close();
+      accept({ kind: 'typed', first, middle, last, sex: edSex, dob, exp: null, realId: null, issuer: '', country: '', docTail: '' });
+      return;
+    }
   } else {
     const name = $('ed-name').value.replace(/\s+/g, ' ').trim();
     if (!name) return err('Name is required.');
@@ -465,11 +480,12 @@ $('ed-cancel').addEventListener('click', () => ed.close());
 $('ed-delete').addEventListener('click', () => {
   const { e, s } = edTarget;
   if (s) scans = scans.filter((x) => x !== s);
-  if (e) { sheet = sheet.filter((x) => x !== e); manual.delete(e.uid); }
+  if (e) sheet = sheet.filter((x) => x !== e);
   ed.close();
   render();
 });
 $('add-person').addEventListener('click', () => openEditor('new'));
+$('type-id').addEventListener('click', () => openEditor('id'));
 
 // ---------- paste a list (e.g. names from an email) ----------
 const pasteDlg = $('paste');

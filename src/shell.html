@@ -166,6 +166,7 @@ textarea { min-height: 180px; font: 14px/1.5 ui-monospace, Menlo, monospace; res
         <button class="primary" id="cam-start">Start scanner</button>
         <label class="btn" for="id-photo">Photo of ID</label>
         <input type="file" id="id-photo" accept="image/*" capture="environment">
+        <button id="type-id">Type in ID</button>
       </div>
       <div class="banner" id="banner"></div>
     </section>
@@ -183,7 +184,7 @@ textarea { min-height: 180px; font: 14px/1.5 ui-monospace, Menlo, monospace; res
 
   <div class="col">
     <section><h2><span class="dot a"></span>Check these <span class="n" id="n-check"></span></h2><ul class="list" id="l-check"></ul></section>
-    <section><h2><span class="dot m"></span>Not here yet <span class="n" id="n-wait"></span></h2><ul class="list" id="l-wait"></ul></section>
+    <section><h2><span class="dot m"></span>Expected — not checked in <span class="n" id="n-wait"></span></h2><ul class="list" id="l-wait"></ul></section>
     <section><h2><span class="dot b"></span>Add to trip <span class="n" id="n-add"></span></h2><ul class="list" id="l-add"></ul></section>
     <section><h2><span class="dot g"></span>Boarded <span class="n" id="n-ok"></span></h2><ul class="list" id="l-ok"></ul></section>
   </div>
@@ -205,7 +206,7 @@ textarea { min-height: 180px; font: 14px/1.5 ui-monospace, Menlo, monospace; res
     <label>Birth date<input id="ed-dob" inputmode="numeric" placeholder="MM/DD/YYYY" autocomplete="off"></label>
     <div class="err" id="ed-err"></div>
     <div class="row">
-      <button class="primary" type="submit">Save</button>
+      <button class="primary" type="submit" id="ed-save">Save</button>
       <button type="button" id="ed-cancel">Cancel</button>
       <span style="flex:1"></span>
       <button type="button" class="danger" id="ed-delete">Remove</button>

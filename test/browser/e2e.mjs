@@ -74,13 +74,26 @@ await page.click('#editor [data-sex=M]');
 await page.locator('#ed-dob').pressSequentially('01021990');
 console.log('  dob field shows: ' + await page.inputValue('#ed-dob'));
 await page.click('#ed-form button[type=submit]');
+// Check ID by hand for Ben Franklin: prefilled from the sheet; a wrong DOB lands in "Check these".
+await page.click('#l-wait li:has-text("Ben Franklin") [data-act=checkid]');
+console.log('  prefilled: ' + [await page.inputValue('#ed-first'), await page.inputValue('#ed-last'), await page.inputValue('#ed-dob')].join(' | '));
+await page.fill('#ed-dob', '01/18/1956');
+await page.click('#ed-form button[type=submit]');
+console.log('  check-these: ' + (await page.textContent('#l-check')).replace(/\s+/g, ' ').trim());
+await page.click('#l-check [data-act=accept]');
+// Type in an ID from scratch for someone not on the sheet
+await page.click('#type-id');
+await page.fill('#ed-first', 'Mia'); await page.fill('#ed-last', 'Walk');
+await page.click('#editor [data-sex=F]');
+await page.locator('#ed-dob').pressSequentially('05052005');
+await page.click('#ed-form button[type=submit]');
 console.log('report:\n' + await page.textContent('#report'));
 console.log('tally: ' + await page.textContent('#tally'));
 await page.screenshot({ path: OUT + `shot-${which}.png`, fullPage: true });
 const bad = errors.filter((e) => !/Estimating resolution/.test(e));
 console.log('errors:', bad.length ? bad : 'none');
 const report = await page.textContent('#report');
-const pass = !bad.length && /DID NOT SHOW \(2\)\nBen Franklin \(Male - 1\/17\/1956\)\nZed Test \(Male - 1\/2\/1990\)/.test(report) && /ADD TO TRIP \(1\)\nJon Smith/.test(report);
+const pass = !bad.length && /DID NOT SHOW \(1\)\nZed Test \(Male - 1\/2\/1990\)/.test(report) && /ADD TO TRIP \(2\)\nJon Smith \(Male - 1\/1\/1990\)\nMia Walk \(Female - 5\/5\/2005\)/.test(report);
 console.log(pass ? 'PASS' : 'FAIL');
 process.exitCode = pass ? 0 : 1;
 await browser.close();
