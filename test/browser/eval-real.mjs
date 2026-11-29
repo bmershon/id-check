@@ -26,15 +26,15 @@ for (const f of Object.keys(gt.sheets)) {
   const t0 = Date.now();
   await p.setInputFiles('#sheet-photo', TD + f);
   await p.poll(() => /passengers|No names|Could not/.test(document.getElementById('sheet-count').textContent + document.getElementById('sheet-status').textContent));
-  const text = await p.inputValue('#sheet-text');
+  const text = (await p.textContent('#report')).split('\n\nADD TO TRIP')[0].split('\n').slice(1).join('\n');
   const got = parseSheet(text);
-  let nameOk = 0, fullOk = 0;
+  let nameOk = 0, fullOk = 0, exact = 0;
   for (const g of got) {
     const t = truth.find((x) => { const a = key(x), b = key(g); return a.length && a.every((w) => b.includes(w)) || (a[0] === b[0] && a.at(-1) === b.at(-1)); });
-    if (t) { nameOk++; allFound.add(truth.indexOf(t)); if (t.dob === g.dob && t.sex === g.sex) fullOk++; }
+    if (t) { nameOk++; if (normName(t.name) === normName(g.name)) exact++; allFound.add(truth.indexOf(t)); if (t.dob === g.dob && t.sex === g.sex) fullOk++; }
   }
-  const unsure = text.split('\n').filter((l) => l.includes('??')).length;
-  console.log(`[${which}] sheet ${f.slice(0, 8)}: ${got.length} lines read, ${nameOk} match a passenger by name, ${fullOk} also exact sex+DOB, ${got.length - nameOk} junk/unmatched, ${unsure} marked ?? (${Date.now() - t0}ms)`);
+  const unsure = await p.locator('#l-wait .tag').count();
+  console.log(`[${which}] sheet ${f.slice(0, 8)}: ${got.length} lines read, ${nameOk} match a passenger by name, ${exact} with the name exactly right, ${fullOk} also exact sex+DOB, ${got.length - nameOk} junk/unmatched, ${unsure} flagged check-spelling (${Date.now() - t0}ms)`);
   await p.close();
 }
 console.log(`[${which}] passengers found across both sheets: ${allFound.size}/${truth.length}`);

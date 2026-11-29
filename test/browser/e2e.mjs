@@ -55,7 +55,7 @@ const poll = async (fn) => { for (let i = 0; i < 600; i++) { if (await page.eval
 const t0 = Date.now();
 await page.setInputFiles('#sheet-photo', OUT + 'sheet.png');
 await poll(() => /passengers/.test(document.getElementById('sheet-count').textContent));
-console.log(`[${which}] sheet OCR ${Date.now() - t0}ms ->\n` + await page.inputValue('#sheet-text'));
+console.log(`[${which}] sheet OCR ${Date.now() - t0}ms ->\n` + (await page.textContent('#report')).split('\n\nADD TO TRIP')[0].split('\n').slice(1).join('\n'));
 
 const scan = async (f) => {
   await page.evaluate(() => { const b = document.getElementById('banner'); b.className = 'banner'; b.textContent = ''; });
@@ -64,13 +64,23 @@ const scan = async (f) => {
   console.log(`  ${f.split('/').pop()}: ${await page.textContent('#banner')}`);
 };
 await scan(OUT + 'dl.png'); await scan(OUT + 'p1.png'); await scan(OUT + 'p2.png'); await scan(OUT + 'dl.png');
+// Editor: fix a scanned name, and add a passenger by hand with a keypad-typed birth date.
+await page.click('#l-add [data-edit]');
+await page.fill('#ed-first', 'Jon');
+await page.click('#ed-form button[type=submit]');
+await page.click('#add-person');
+await page.fill('#ed-name', 'Zed Test');
+await page.click('#editor [data-sex=M]');
+await page.locator('#ed-dob').pressSequentially('01021990');
+console.log('  dob field shows: ' + await page.inputValue('#ed-dob'));
+await page.click('#ed-form button[type=submit]');
 console.log('report:\n' + await page.textContent('#report'));
 console.log('tally: ' + await page.textContent('#tally'));
 await page.screenshot({ path: OUT + `shot-${which}.png`, fullPage: true });
 const bad = errors.filter((e) => !/Estimating resolution/.test(e));
 console.log('errors:', bad.length ? bad : 'none');
 const report = await page.textContent('#report');
-const pass = !bad.length && /DID NOT SHOW \(1\)\nBen Franklin/.test(report) && /ADD TO TRIP \(1\)\nJohn Smith/.test(report);
+const pass = !bad.length && /DID NOT SHOW \(2\)\nBen Franklin \(Male - 1\/17\/1956\)\nZed Test \(Male - 1\/2\/1990\)/.test(report) && /ADD TO TRIP \(1\)\nJon Smith/.test(report);
 console.log(pass ? 'PASS' : 'FAIL');
 process.exitCode = pass ? 0 : 1;
 await browser.close();

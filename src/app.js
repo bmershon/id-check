@@ -1,5 +1,5 @@
 import {
-  parseSheet, sheetLinesFromOcr, parseAamva, parseMrz, matchScan, docProblems,
+  parseSheet, parseSheetLine, parseDob, sheetLinesFromOcr, parseAamva, parseMrz, matchScan, docProblems,
   formatEntry, idEntry, idDisplayName, normName, sexWord, fmtDate,
 } from './parse.js';
 import { initBarcode, initOcr, readPdf417, ocr, grab, MRZ_CHARS } from './engines.js';
@@ -9,11 +9,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 // ---------- state (memory only) ----------
-let sheet = [];
-let scans = []; // { sid, id, res: null | 'accept' | 'add' | 'reject' }
-let manual = new Set(); // sheet keys boarded by hand
-let nextSid = 1;
-const key = (e) => normName(e.name) + '|' + (e.dob || '');
+let sheet = []; // { uid, name, sex, dob, uncertain }
+let scans = []; // { sid, id, res: null | 'accept' | 'add' | 'reject', edited }
+let manual = new Set(); // sheet uids boarded by hand
+let nextSid = 1, nextUid = 1;
+const key = (e) => e.uid;
+const sameKey = (e) => normName(e.name) + '|' + (e.dob || '');
+
+// Add parsed people to the sheet, skipping anyone already on it (multi-leg sheets, re-photographed pages).
+function addEntries(list) {
+  let n = 0;
+  for (const p of list) {
+    if (!p || sheet.some((e) => sameKey(e) === sameKey(p))) continue;
+    sheet.push({ uid: nextUid++, name: p.name, sex: p.sex, dob: p.dob, uncertain: !!p.uncertain });
+    n++;
+  }
+  return n;
+}
 
 function derive() {
   const claimed = new Set();
@@ -49,12 +61,13 @@ const notes = (arr) => (arr && arr.length ? `<div class="note">${arr.map(esc).jo
 
 function render() {
   const d = derive();
-  const li = (dot, who, actions) => `<li><span class="dot ${dot}"></span><div class="who">${who}</div>${actions || ''}</li>`;
+  const li = (dot, who, actions, edit) => `<li><span class="dot ${dot}"></span><div class="who${edit ? ' tap' : ''}"${edit ? ` data-edit="${edit}"` : ''}>${who}</div>${actions || ''}</li>`;
+  const flag = (e) => (e.uncertain ? ' <span class="tag">check spelling</span>' : '');
   const list = (el, items, empty) => { $(el).innerHTML = items.length ? items.join('') : `<li class="empty">${empty}</li>`; };
 
   list('l-check', d.check.map(({ s, e, issues, docOnly }) => li('a',
-    `<b>${esc(idDisplayName(s.id))}</b> <span class="sub">${esc(idSub(s.id))}</span>
-     <div class="sub">Trip sheet: ${esc(formatEntry(e))} · ${esc(docLabel(s.id))}</div>${notes(issues)}
+    `<span class="tap" data-edit="s:${s.sid}"><b>${esc(idDisplayName(s.id))}</b> <span class="sub">${esc(idSub(s.id))} · ${esc(docLabel(s.id))}</span></span>
+     <div class="sub tap" data-edit="e:${e.uid}">Trip sheet: ${esc(formatEntry(e))}${flag(e)}</div>${notes(issues)}
      <div class="row" style="margin-top:6px">
        <button class="small" data-act="accept" data-sid="${s.sid}">${docOnly ? 'Accept anyway' : 'Same person'}</button>
        ${docOnly ? '' : `<button class="small" data-act="add" data-sid="${s.sid}">Different person — add</button>`}
@@ -62,19 +75,19 @@ function render() {
      </div>`)), 'Nothing to check.');
 
   list('l-wait', d.wait.map((e) => li('m',
-    `<b>${esc(e.name)}</b> <span class="sub">${esc(entrySub(e))}</span>`,
-    `<button class="small" data-act="manual" data-key="${esc(key(e))}" title="ID checked by hand">Boarded</button>`)),
+    `<b>${esc(e.name)}</b>${flag(e)} <span class="sub">${esc(entrySub(e))}</span>`,
+    `<button class="small" data-act="manual" data-key="${e.uid}" title="ID checked by hand">Boarded</button>`, `e:${e.uid}`)),
     sheet.length ? 'Everyone on the sheet is accounted for.' : 'Add the trip sheet above.');
 
   list('l-add', d.add.map(({ s, problems }) => li('b',
     `<b>${esc(idDisplayName(s.id))}</b> <span class="sub">${esc(idSub(s.id))}</span>
-     <div class="sub">${esc(docLabel(s.id))}${s.res === 'add' ? ' · marked different person' : ''}</div>${notes(problems)}`,
-    `<button class="small" data-act="erase" data-sid="${s.sid}">Erase</button>`)), 'No one to add.');
+     <div class="sub">${esc(docLabel(s.id))}${s.res === 'add' ? ' · marked different person' : ''}${s.edited ? ' · edited' : ''}</div>${notes(problems)}`,
+    `<button class="small" data-act="erase" data-sid="${s.sid}">Erase</button>`, `s:${s.sid}`)), 'No one to add.');
 
   list('l-ok', d.ok.map(({ s, e, manual: man, notes: n }) => li('g',
-    `<b>${esc(e.name)}</b> <span class="sub">${esc(entrySub(e))}</span>
+    `<b>${esc(e.name)}</b>${flag(e)} <span class="sub">${esc(entrySub(e))}</span>
      <div class="sub">${man ? 'ID checked by hand' : esc(docLabel(s.id)) + (s.res === 'accept' ? ' · accepted' : '')}</div>${notes(n)}`,
-    `<button class="small" data-act="${man ? 'unmanual' : 'erase'}" data-${man ? 'key' : 'sid'}="${esc(man ? key(e) : s.sid)}">Undo</button>`)),
+    `<button class="small" data-act="${man ? 'unmanual' : 'erase'}" data-${man ? 'key' : 'sid'}="${man ? e.uid : s.sid}">Undo</button>`, `e:${e.uid}`)),
     'No one yet.');
 
   $('n-check').textContent = d.check.length || '';
@@ -87,9 +100,11 @@ function render() {
     d.add.length ? `<span class="pill b">${d.add.length} to add</span>` : '',
   ].join('');
 
-  const unsure = $('sheet-text').value.split('\n').filter((l) => l.includes('??')).length;
+  const unsure = sheet.filter((e) => e.uncertain).length;
   $('sheet-count').textContent = sheet.length ? `· ${sheet.length} passengers` : '';
-  $('sheet-status').textContent = unsure ? `${unsure} line${unsure > 1 ? 's' : ''} marked ?? — check the list` : '';
+  if (!sheetBusy) $('sheet-status').textContent = unsure
+    ? `${unsure} name${unsure > 1 ? 's' : ''} marked “check spelling” — tap a name to fix it.`
+    : sheet.length ? 'Tap any name to fix it.' : '';
 
   $('report').textContent = reportText(d);
   $('report-warn').innerHTML = d.check.length
@@ -104,32 +119,31 @@ function reportText(d) {
 }
 
 // ---------- trip sheet ----------
-function onSheetEdit() {
-  sheet = parseSheet($('sheet-text').value);
-  render();
-}
-$('sheet-text').addEventListener('input', onSheetEdit);
+let sheetBusy = false;
 
 $('sheet-photo').addEventListener('change', async (ev) => {
   const files = [...ev.target.files];
   ev.target.value = '';
   const status = $('sheet-status');
+  sheetBusy = true;
+  let added = 0;
   try {
     for (const [i, f] of files.entries()) {
       status.innerHTML = `<span class="busy"></span> Reading page ${files.length > 1 ? `${i + 1} of ${files.length}` : ''}…`;
       const bmp = await createImageBitmap(f);
       const text = await ocr(grab(bmp, 0, 0, bmp.width, bmp.height, { maxSide: 2600 }));
       bmp.close?.();
-      const lines = sheetLinesFromOcr(text);
-      const ta = $('sheet-text');
-      const have = new Set(ta.value.split('\n').map((l) => l.trim()));
-      const fresh = lines.filter((l) => !have.has(l));
-      ta.value = [ta.value.trim(), ...fresh].filter(Boolean).join('\n');
+      added += addEntries(sheetLinesFromOcr(text).map((l) => {
+        const p = parseSheetLine(l);
+        if (p && l.includes('??')) p.uncertain = true;
+        return p;
+      }));
     }
-    $('sheet-details').open = true;
-    onSheetEdit();
-    if (!sheet.length) status.textContent = 'No names found — try a closer, flatter photo, or type the names.';
+    sheetBusy = false;
+    render();
+    if (!added) status.textContent = sheet.length ? 'No new names on that photo.' : 'No names found — try a closer, flatter photo, or add them by hand.';
   } catch (e) {
+    sheetBusy = false;
     status.textContent = 'Could not read the photo: ' + e.message;
   }
 });
@@ -336,13 +350,17 @@ $('id-photo').addEventListener('change', async (ev) => {
 // ---------- list actions ----------
 document.addEventListener('click', (ev) => {
   const b = ev.target.closest('[data-act]');
-  if (!b) return;
+  if (!b) {
+    const t = ev.target.closest('[data-edit]');
+    if (t) openEditor(t.dataset.edit);
+    return;
+  }
   const s = scans.find((x) => String(x.sid) === b.dataset.sid);
   switch (b.dataset.act) {
     case 'accept': case 'add': case 'reject': s.res = b.dataset.act; break;
     case 'erase': scans = scans.filter((x) => x !== s); break;
-    case 'manual': manual.add(b.dataset.key); break;
-    case 'unmanual': manual.delete(b.dataset.key); break;
+    case 'manual': manual.add(+b.dataset.key); break;
+    case 'unmanual': manual.delete(+b.dataset.key); break;
   }
   render();
 });
@@ -364,12 +382,108 @@ $('copy-report').addEventListener('click', async () => {
 
 $('clear-all').addEventListener('click', () => {
   if (!confirm('Erase the trip sheet and all scans?')) return;
-  scans = []; manual = new Set(); votes = new Map();
-  $('sheet-text').value = '';
+  scans = []; sheet = []; manual = new Set(); votes = new Map();
   $('banner').classList.remove('on');
-  onSheetEdit();
+  render();
 });
 window.addEventListener('beforeunload', (e) => { if (scans.length) { e.preventDefault(); e.returnValue = ''; } });
+
+// ---------- edit one person ----------
+// target: 'e:<uid>' (trip-sheet entry), 's:<sid>' (scanned ID), or 'new' (add a passenger by hand)
+const ed = $('editor');
+let edTarget = null, edSex = null, dobManual = false;
+
+function setSex(v) {
+  edSex = v || null;
+  for (const b of ed.querySelectorAll('[data-sex]')) b.classList.toggle('on', (b.dataset.sex || null) === edSex);
+}
+const dobText = (iso) => {
+  if (!iso) return '';
+  const [y, m, d] = iso.split('-');
+  return `${m}/${d}/${y}`;
+};
+
+function openEditor(target) {
+  const [kind, idStr] = target.split(':');
+  const e = kind === 'e' ? sheet.find((x) => x.uid === +idStr) : null;
+  const s = kind === 's' ? scans.find((x) => x.sid === +idStr) : null;
+  if (kind !== 'new' && !e && !s) return;
+  edTarget = { kind, e, s };
+  $('ed-title').textContent = s ? 'Fix scanned ID' : e ? 'Edit passenger' : 'Add passenger';
+  $('ed-sub').textContent = s ? `${docLabel(s.id)} — fix anything the scanner misread.` : e ? 'As it appears on the trip sheet.' : 'Add someone to the trip sheet list.';
+  $('ed-one').hidden = !!s;
+  $('ed-three').hidden = !s;
+  $('ed-name').value = e ? e.name : '';
+  $('ed-first').value = s ? s.id.first : '';
+  $('ed-middle').value = s ? s.id.middle : '';
+  $('ed-last').value = s ? s.id.last : '';
+  setSex((s ? s.id : e)?.sex);
+  $('ed-dob').value = dobText((s ? s.id : e)?.dob);
+  dobManual = false;
+  $('ed-err').textContent = '';
+  $('ed-delete').hidden = kind === 'new';
+  $('ed-delete').textContent = s ? 'Erase scan' : 'Remove from list';
+  ed.showModal();
+  if (kind === 'new') $('ed-name').focus();
+}
+
+ed.querySelectorAll('[data-sex]').forEach((b) => b.addEventListener('click', () => setSex(b.dataset.sex)));
+
+// Numeric keypads on phones have no "/": type 03071981 and it becomes 03/07/1981.
+$('ed-dob').addEventListener('input', (ev) => {
+  const el = ev.target;
+  if (ev.data && ev.data.includes('/')) dobManual = true;
+  if (dobManual) return;
+  const d = el.value.replace(/\D/g, '').slice(0, 8);
+  el.value = d.length > 4 ? `${d.slice(0, 2)}/${d.slice(2, 4)}/${d.slice(4)}` : d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d;
+});
+
+$('ed-form').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const err = (m) => { $('ed-err').textContent = m; };
+  const dobRaw = $('ed-dob').value.trim();
+  const dob = dobRaw ? parseDob(dobRaw) : null;
+  if (dobRaw && !dob) return err('Birth date should look like 03/07/1981.');
+  const { kind, e, s } = edTarget;
+  if (s) {
+    const first = $('ed-first').value.trim(), middle = $('ed-middle').value.trim(), last = $('ed-last').value.trim();
+    if (!last) return err('Last name is required.');
+    if (!dob) return err('Birth date is required for a scanned ID.');
+    s.id = { ...s.id, first, middle, last, sex: edSex, dob };
+    s.edited = true;
+  } else {
+    const name = $('ed-name').value.replace(/\s+/g, ' ').trim();
+    if (!name) return err('Name is required.');
+    if (kind === 'new') {
+      if (!addEntries([{ name, sex: edSex, dob }])) return err('That person is already on the list.');
+    } else Object.assign(e, { name, sex: edSex, dob, uncertain: false });
+  }
+  ed.close();
+  render();
+});
+$('ed-cancel').addEventListener('click', () => ed.close());
+$('ed-delete').addEventListener('click', () => {
+  const { e, s } = edTarget;
+  if (s) scans = scans.filter((x) => x !== s);
+  if (e) { sheet = sheet.filter((x) => x !== e); manual.delete(e.uid); }
+  ed.close();
+  render();
+});
+$('add-person').addEventListener('click', () => openEditor('new'));
+
+// ---------- paste a list (e.g. names from an email) ----------
+const pasteDlg = $('paste');
+$('paste-open').addEventListener('click', () => { $('paste-text').value = ''; $('paste-err').textContent = ''; pasteDlg.showModal(); });
+$('paste-cancel').addEventListener('click', () => pasteDlg.close());
+$('paste-form').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const found = parseSheet($('paste-text').value);
+  if (!found.length) { $('paste-err').textContent = 'No names found. One person per line, e.g. Jane Doe (Female - 3/7/1981).'; return; }
+  const n = addEntries(found);
+  pasteDlg.close();
+  render();
+  $('sheet-status').textContent = `Added ${n} passenger${n === 1 ? '' : 's'}${found.length > n ? ` (${found.length - n} already on the list)` : ''}.`;
+});
 
 // Warm up the engines in the background so the first scan is fast.
 render();

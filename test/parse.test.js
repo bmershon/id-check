@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  parseSheet, parseSheetLine, sheetLinesFromOcr, parseAamva, parseMrz, matchScan, docProblems, idEntry, checkDigit,
+  parseSheet, parseSheetLine, sheetLinesFromOcr, parseAamva, parseMrz, matchScan, docProblems, idEntry, checkDigit, parseDob,
 } from '../src/parse.js';
 
 test('trip sheet: JetInsight lines, OCR noise, dedupe across legs', () => {
@@ -21,6 +21,14 @@ Jane Q Doe (Female - 3/7/81)
   assert.equal(s[1].dob, '1990-12-25');
   assert.equal(s[2].sex, 'F');
   assert.equal(s[2].dob, '2005-01-02');
+});
+
+test('trip sheet: checkbox misread as leading letters is dropped', () => {
+  for (const junk of ['O', 'CO', 'CL', 'UD', 'CJ', 'J', 'a C', 'Pax', '[]', 'O0'])
+    assert.equal(parseSheetLine(`${junk} Jane Doe (Female - 3/7/81)`).name, 'Jane Doe', junk);
+  assert.equal(parseSheetLine('O Jane Q Doe (Female - 3/7/81)').name, 'Jane Q Doe');
+  assert.equal(parseSheetLine('Al Smith (Male - 1/1/70)').name, 'Al Smith');
+  assert.equal(parseSheetLine('JO SMITH (Female - 1/1/70)').name, 'Jo Smith');
 });
 
 test('trip sheet: plain names and LAST, FIRST', () => {
@@ -57,6 +65,14 @@ test('AAMVA license barcode', () => {
 test('AAMVA Canadian date order', () => {
   const id = parseAamva('@\nANSI 636028080002DL00410200DLDAQX\nDCSROY\nDACANNE\nDBB19810307\nDBA20300307\nDBC2\nDCGCAN\n');
   assert.equal(id.dob, '1981-03-07');
+});
+
+test('typed birth dates', () => {
+  assert.equal(parseDob('3/7/81'), '1981-03-07');
+  assert.equal(parseDob('03/07/1981'), '1981-03-07');
+  assert.equal(parseDob('03071981'), '1981-03-07');
+  assert.equal(parseDob('2/30/1990'), null);
+  assert.equal(parseDob(''), null);
 });
 
 test('MRZ check digits (ICAO 9303 examples)', () => {

@@ -78,6 +78,26 @@ ul.list .note { color: var(--amber); font-size: 13px; }
 .empty { color: var(--muted); font-size: 14px; padding: 6px 2px; }
 pre.report { white-space: pre-wrap; font: 14px/1.5 ui-monospace, Menlo, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 0 0 10px; min-height: 60px; }
 .warn { background: var(--amber-bg); color: var(--amber); border-radius: 10px; padding: 8px 10px; font-size: 14px; margin-bottom: 10px; }
+.tap { cursor: pointer; }
+.who.tap b::after, span.tap b::after, div.sub.tap::after { content: " ✎"; color: var(--muted); font-weight: 400; font-size: 13px; }
+.tag { font-size: 12px; font-weight: 600; background: var(--amber-bg); color: var(--amber); border-radius: 6px; padding: 1px 6px; white-space: nowrap; }
+button.danger { color: var(--red); }
+dialog { border: 1px solid var(--line); border-radius: 16px; padding: 18px; width: min(460px, calc(100vw - 32px)); background: var(--card); color: var(--ink); }
+dialog::backdrop { background: rgba(0,0,0,.45); }
+dialog h3 { margin: 0 0 2px; font-size: 18px; }
+dialog form { display: grid; gap: 12px; }
+dialog label, dialog .fld { display: grid; gap: 4px; font-size: 14px; font-weight: 600; color: var(--muted); }
+dialog input { font: inherit; font-size: 17px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px; min-height: 44px; width: 100%; }
+dialog textarea { min-height: 180px; }
+.grid3 { display: grid; gap: 10px; grid-template-columns: 1fr 1fr 1fr; }
+@media (max-width: 480px) { .grid3 { grid-template-columns: 1fr; } }
+.seg { display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.seg button { flex: 1; border: 0; border-radius: 0; border-left: 1px solid var(--line); font-weight: 500; padding: 8px 4px; }
+.seg button:first-child { border-left: 0; }
+.seg button.on { background: var(--accent); color: #fff; font-weight: 600; }
+@media (prefers-color-scheme: dark) { .seg button.on { color: #0b1220; } }
+.err { color: var(--red); font-size: 14px; min-height: 1em; }
+[hidden] { display: none !important; }
 .foot { text-align: center; color: var(--muted); font-size: 13px; padding: 0 16px 24px; }
 .busy::after { content: ""; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; display: inline-block; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -96,13 +116,10 @@ pre.report { white-space: pre-wrap; font: 14px/1.5 ui-monospace, Menlo, monospac
       <div class="row">
         <label class="btn primary" for="sheet-photo">Photo of trip sheet</label>
         <input type="file" id="sheet-photo" accept="image/*" capture="environment" multiple>
-        <span class="muted" id="sheet-status"></span>
+        <button id="add-person">Add passenger</button>
+        <button id="paste-open">Paste list</button>
       </div>
-      <details id="sheet-details">
-        <summary>Check / edit the list (one person per line)</summary>
-        <textarea id="sheet-text" spellcheck="false" autocomplete="off" placeholder="Jane Doe (Female - 3/7/1981)&#10;John Smith (Male - 12/25/1990)&#10;…or paste plain names"></textarea>
-        <div class="muted">Lines marked <b>??</b> were hard to read — fix or delete them. Format: <code>Name (Female - m/d/yyyy)</code>; birth date and sex are optional.</div>
-      </details>
+      <div class="muted" id="sheet-status" style="margin-top:8px"></div>
     </section>
 
     <section id="scan-sec">
@@ -140,6 +157,38 @@ pre.report { white-space: pre-wrap; font: 14px/1.5 ui-monospace, Menlo, monospac
   </div>
 </main>
 <p class="foot">Runs entirely on this device. Nothing is saved or sent — closing the tab erases everything.<br>Scanning does not replace comparing the photo on the ID to the person.</p>
+<dialog id="editor">
+  <form id="ed-form" novalidate>
+    <h3 id="ed-title">Edit passenger</h3>
+    <div class="muted" id="ed-sub"></div>
+    <div id="ed-one"><label>Name<input id="ed-name" autocapitalize="words" autocomplete="off" spellcheck="false"></label></div>
+    <div id="ed-three" class="grid3">
+      <label>First<input id="ed-first" autocapitalize="words" autocomplete="off" spellcheck="false"></label>
+      <label>Middle<input id="ed-middle" autocapitalize="words" autocomplete="off" spellcheck="false"></label>
+      <label>Last<input id="ed-last" autocapitalize="words" autocomplete="off" spellcheck="false"></label>
+    </div>
+    <div class="fld">Sex
+      <div class="seg"><button type="button" data-sex="F">Female</button><button type="button" data-sex="M">Male</button><button type="button" data-sex="X">X</button><button type="button" data-sex="">Not given</button></div>
+    </div>
+    <label>Birth date<input id="ed-dob" inputmode="numeric" placeholder="MM/DD/YYYY" autocomplete="off"></label>
+    <div class="err" id="ed-err"></div>
+    <div class="row">
+      <button class="primary" type="submit">Save</button>
+      <button type="button" id="ed-cancel">Cancel</button>
+      <span style="flex:1"></span>
+      <button type="button" class="danger" id="ed-delete">Remove</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="paste">
+  <form id="paste-form" novalidate>
+    <h3>Paste list</h3>
+    <div class="muted">One person per line. <code>Jane Doe (Female - 3/7/1981)</code> or just <code>Jane Doe</code>.</div>
+    <textarea id="paste-text" spellcheck="false" autocomplete="off"></textarea>
+    <div class="err" id="paste-err"></div>
+    <div class="row"><button class="primary" type="submit">Add to list</button><button type="button" id="paste-cancel">Cancel</button></div>
+  </form>
+</dialog>
 <!--DATA-->
 <script>/*APP*/</script>
 </body>

@@ -98,6 +98,14 @@ function century(yy, kind, now = new Date()) {
   if (kind === 'birth') return yy > cur ? 1900 + yy : 2000 + yy;
   return yy >= 70 ? 1900 + yy : 2000 + yy;
 }
+// Typed birth date: "3/7/81", "03/07/1981", "03071981". Returns ISO or null.
+export function parseDob(s) {
+  const t = String(s || '').trim();
+  const m = t.match(/^(\d{1,2})\D+(\d{1,2})\D+(\d{4}|\d{2})$/) || t.replace(/\D/g, '').match(/^(\d{2})(\d{2})(\d{4}|\d{2})$/);
+  if (!m) return null;
+  const y = m[3].length === 2 ? century(+m[3], 'birth') : +m[3];
+  return iso(y, +m[1], +m[2]);
+}
 export function fmtDate(isoDate) {
   if (!isoDate) return '';
   const [y, m, d] = isoDate.split('-').map(Number);
@@ -136,7 +144,20 @@ function cleanSheetName(s) {
   const m = n.match(/^([A-Za-z'\- ]+),\s*([A-Za-z'.\- ]+)$/);
   if (m) n = `${m[2].trim()} ${m[1].trim()}`;
   n = n.replace(/[^A-Za-zÀ-ÿ'.\- ]/g, '').replace(/\s+/g, ' ').trim();
+  n = stripCheckbox(n);
   return n === n.toUpperCase() ? titleCase(n) : n;
+}
+
+// A checkbox in front of a name OCRs as a short junk token: "O", "CO", "CL", "UD", "J", "a", "Pax"...
+// Drop such leading tokens while at least two real name words remain. Short ALL-CAPS tokens only
+// count as junk when the rest of the name is mixed case (so "JO SMITH" on an all-caps sheet survives).
+function stripCheckbox(n) {
+  const t = n.split(' ');
+  const isJunk = (tok, rest) =>
+    /^[a-z]$/.test(tok) || /^pax$/i.test(tok) || /^[^A-Za-z]+$/.test(tok) ||
+    (/^[A-Z]{1,2}$/.test(tok) && rest !== rest.toUpperCase());
+  while (t.length > 2 && isJunk(t[0], t.slice(1).join(' '))) t.shift();
+  return t.join(' ');
 }
 
 // Parse one line of a trip sheet. Returns null for blank/junk lines.
