@@ -8,6 +8,7 @@ Check passengers' IDs at the airstair against the trip sheet, the way an airline
   <img src="docs/screenshots/phone-top.png" width="250" alt="Trip sheet read (all 6 found), scan buttons, and the dispatch report">
   <img src="docs/screenshots/phone-lists.png" width="250" alt="Check these, Expected, Add to trip, and Boarded lists">
   <img src="docs/screenshots/phone-check-id.png" width="250" alt="Check ID by hand, prefilled from the trip sheet">
+  <img src="docs/screenshots/phone-details.png" width="250" alt="Tap a checked passenger: everything read from their ID">
 </p>
 
 <details>
@@ -31,9 +32,9 @@ Check passengers' IDs at the airstair against the trip sheet, the way an airline
      - a US/Canadian driver's license or state ID: the PDF417 barcode on the back (name, DOB, sex, expiry, REAL ID flag);
      - a passport or passport card: the `<<<` lines, with DOB and expiry verified by their check digits.
    - **Check ID** next to an expected passenger, or **Type in ID**, for an ID the scanner can't read. The form is prefilled from the trip sheet: compare it with the ID, fix anything that differs, and save.
-   - Tap a boarded person's name to correct a misread. Tap their "Trip sheet:" line to correct the sheet.
+   - Tap a checked passenger to see everything read from their ID (document number, issuer, expiry, REAL ID, address, check digits, which trip-sheet line it matched). Correct a misread at the bottom of the same popup. Tap their "Trip sheet:" line to correct the sheet instead.
 
-   Everyone lands in one of four lists:
+   Lists are alphabetical by last name, shown last name first. Everyone lands in one of four lists:
    - **Boarded**: the ID matches the trip sheet.
    - **Check these**: the name matches but DOB or sex differs, the ID is expired, or the license isn't REAL ID. Choose *Same person*, *Different person — add*, or *Not flying*.
    - **Expected — not checked in**: on the sheet, no ID checked yet.

@@ -116,12 +116,21 @@ pre.report { white-space: pre-wrap; font: 14px/1.55 ui-monospace, Menlo, monospa
 #copy-report { background: var(--yellow); color: var(--on-yellow); border-color: transparent; padding-inline: 28px; }
 
 .howto { max-width: 1200px; margin: 0 auto 12px; padding: 0 16px; font-size: 14px; }
-.howto summary { cursor: pointer; color: var(--primary); font-weight: 700; padding: 8px 0; text-align: center; }
+.howto summary { cursor: pointer; color: var(--primary); font-weight: 700; padding: 8px 0; }
 .howto-cols { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); background: var(--card); border-radius: 16px; padding: 14px 16px; box-shadow: var(--elev1); margin-bottom: 8px; }
 .howto ol { margin: 6px 0 0; padding-left: 20px; }
 .howto li { margin: 3px 0; }
-.howto > .muted { text-align: center; }
-.foot { text-align: center; color: var(--muted); font-size: 13px; padding: 0 16px 28px; }
+.foot { max-width: 1200px; margin: 0 auto; color: var(--muted); font-size: 13px; line-height: 1.5; padding: 4px 16px max(28px, env(safe-area-inset-bottom)); text-wrap: pretty; }
+.foot p { margin: 0 0 6px; }
+/* ID details in the editor */
+dl.details { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; padding: 12px 14px; background: var(--bg); border-radius: 12px; font-size: 14px; }
+dl.details dt { color: var(--muted); font-weight: 600; }
+dl.details dd { margin: 0; overflow-wrap: anywhere; }
+dl.details dd.warn { color: var(--amber); font-weight: 700; }
+dl.details dd.ok { color: var(--green); font-weight: 700; }
+dl.details dd.info { color: var(--primary); font-weight: 700; }
+.fixhead { font-weight: 700; font-size: 15px; margin-top: 4px; }
+dialog { max-height: calc(100dvh - 32px); overflow: auto; }
 .busy::after { content: ""; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; display: inline-block; animation: spin .8s linear infinite; vertical-align: -2px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
@@ -139,7 +148,8 @@ textarea { min-height: 180px; font: 14px/1.5 ui-monospace, Menlo, monospace; res
 @media (max-width: 480px) { .grid3 { grid-template-columns: 1fr; } }
 /* segmented button */
 .seg { display: flex; border: 1px solid var(--outline); border-radius: 999px; overflow: hidden; }
-.seg button { flex: 1; border: 0; border-radius: 0; border-left: 1px solid var(--outline); font-weight: 600; font-size: 14px; padding: 8px 4px; min-height: 40px; color: var(--ink); }
+.seg button { flex: 1 1 0; min-width: 0; white-space: normal; line-height: 1.15; border: 0; border-radius: 0; border-left: 1px solid var(--outline); font-weight: 600; font-size: 14px; padding: 6px 2px; min-height: 44px; color: var(--ink); }
+@media (max-width: 400px) { .seg button { font-size: 13px; } .seg button.on::before { content: none; } }
 .seg button:first-child { border-left: 0; }
 .seg button.on { background: var(--blue-bg); color: var(--primary); font-weight: 700; }
 .seg button.on::before { content: "✓ "; }
@@ -213,11 +223,16 @@ textarea { min-height: 180px; font: 14px/1.5 ui-monospace, Menlo, monospace; res
   </div>
   <div class="muted">Opening it from the icon still needs an internet connection; nothing you scan is saved or sent.</div>
 </details>
-<p class="foot">Runs entirely on this device. Nothing is saved or sent — closing the tab erases everything.<br>Scanning does not replace comparing the photo on the ID to the person.</p>
+<footer class="foot">
+  <p>Runs entirely on this device. Nothing is saved or sent, and closing the tab erases everything.</p>
+  <p>Scanning does not replace comparing the photo on the ID to the person.</p>
+</footer>
 <dialog id="editor">
   <form id="ed-form" novalidate>
     <h3 id="ed-title">Edit passenger</h3>
     <div class="muted" id="ed-sub"></div>
+    <dl class="details" id="ed-details" hidden></dl>
+    <div class="fixhead" id="ed-fix" hidden>Fix a misread</div>
     <div id="ed-one"><label>Name<input id="ed-name" autocapitalize="words" autocomplete="off" spellcheck="false"></label></div>
     <div id="ed-three" class="grid3">
       <label>First<input id="ed-first" autocapitalize="words" autocomplete="off" spellcheck="false"></label>

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  parseSheet, parseSheetLine, sheetLinesFromOcr, parseAamva, parseMrz, matchScan, docProblems, idEntry, checkDigit, parseDob, voteSheetReads, stripSharedLead, expectedPaxCount,
+  parseSheet, parseSheetLine, sheetLinesFromOcr, parseAamva, parseMrz, matchScan, docProblems, idEntry, checkDigit, parseDob, voteSheetReads, stripSharedLead, expectedPaxCount, lastFirst, idLastFirst, formatEntryLF, idEntryLF, byKey, nameSortKey,
 } from '../src/parse.js';
 
 test('trip sheet: JetInsight lines, OCR noise, dedupe across legs', () => {
@@ -62,6 +62,20 @@ test('voting: same birth date + shared surname is one person', () => {
   assert.deepEqual(v, ['Aditya Peri (Male - 1/20/1984)']);
 });
 
+test('last name first + sorting', () => {
+  assert.equal(lastFirst('Jane Quinn Doe'), 'Doe, Jane Quinn');
+  assert.equal(lastFirst('Danelle Van Der Koon'), 'Van Der Koon, Danelle');
+  assert.equal(lastFirst('John Smith Jr'), 'Smith, John Jr');
+  assert.equal(lastFirst('Cher'), 'Cher');
+  assert.equal(idLastFirst({ first: 'Anna', middle: 'Maria', last: 'Eriksson' }), 'Eriksson, Anna Maria');
+  assert.equal(formatEntryLF({ name: 'Ben Franklin', sex: 'M', dob: '1956-01-17' }), 'Franklin, Ben (Male - 1/17/1956)');
+  assert.equal(idEntryLF({ first: 'Jon', middle: '', last: 'Smith', sex: 'M', dob: '1990-01-01' }), 'Smith, Jon (Male - 1/1/1990)');
+  const names = ['Danelle Van Der Koon', 'Aditya Peri', 'Elizabeth McKellar', 'Shea Jones', 'Michael Moreno'];
+  assert.deepEqual([...names].sort(byKey(nameSortKey)), ['Shea Jones', 'Elizabeth McKellar', 'Michael Moreno', 'Aditya Peri', 'Danelle Van Der Koon']);
+  // round trip: a "Last, First (Sex - DOB)" line reads back as the same person
+  assert.deepEqual(parseSheetLine('Van Der Koon, Danelle (Female - 11/19/1987)'), { name: 'Danelle Van Der Koon', sex: 'F', dob: '1987-11-19', uncertain: false });
+});
+
 test('trip sheet: plain names and LAST, FIRST', () => {
   assert.deepEqual(parseSheetLine('DOE, JANE'), { name: 'Jane Doe', sex: null, dob: null, uncertain: false });
   assert.equal(parseSheetLine('1. Mary Jones').name, 'Mary Jones');
@@ -87,6 +101,13 @@ test('AAMVA license barcode', () => {
   assert.equal(id.sex, 'F');
   assert.equal(id.realId, true);
   assert.equal(id.issuer, 'CA');
+  assert.equal(id.docNumber, 'D1234567');
+  assert.equal(id.issued, '2020-01-01');
+  assert.equal(id.address, '123 Main St, Sacramento, CA, 95822');
+  assert.equal(id.height, '5′5″');
+  assert.equal(id.eyes, 'Brown');
+  assert.equal(id.licenseClass, 'C');
+  assert.equal(id.restrictions, '');
   assert.equal(idEntry(id), 'Jane Quinn Doe (Female - 3/7/1981)');
   assert.deepEqual(docProblems(id), []);
   const non = parseAamva(AAMVA.replace('DDAF', 'DDAN').replace('DBA03072099', 'DBA03072020'));
@@ -122,6 +143,8 @@ test('MRZ TD3 passport, with OCR noise', () => {
   assert.equal(id.exp, '2012-04-15');
   assert.equal(id.sex, 'F');
   assert.ok(id.checks.composite);
+  assert.equal(id.docNumber, 'L898902C3');
+  assert.equal(id.nationality, 'UTO');
   // O for 0 in digits, spaces, guillemets
   const noisy = parseMrz('P<UTOERIKSSON«ANNA<MARIA<<<<<<<<<<<<<<<<<<<\nL898902C36UTO74O8122F12O4159ZE184226B<<<<< 10');
   assert.equal(noisy.dob, '1974-08-12');

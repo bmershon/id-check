@@ -358,10 +358,31 @@ export function parseAamva(text) {
     // DDA: F = REAL ID compliant, N = not compliant. Missing = unknown.
     realId: f.DDA ? f.DDA.toUpperCase().startsWith('F') : null,
     docTail: (f.DAQ || '').replace(/\s/g, '').slice(-4),
+    // Everything else the barcode carries, for the details view (memory only; never in the report).
+    docNumber: (f.DAQ || '').trim(),
+    issued: aamvaDate(f.DBD, country),
+    address: [titleCase(f.DAG || ''), titleCase(f.DAH || ''), [titleCase(f.DAI || ''), f.DAJ || ''].filter(Boolean).join(', '), fmtZip(f.DAK)]
+      .map((x) => x.trim()).filter(Boolean).join(', '),
+    height: fmtHeight(f.DAU),
+    weight: f.DAW ? `${+f.DAW} lb` : '',
+    eyes: EYES[(f.DAY || '').trim().toUpperCase()] || (f.DAY || '').trim(),
+    hair: HAIR[(f.DAZ || '').trim().toUpperCase()] || (f.DAZ || '').trim(),
+    licenseClass: noneToEmpty(f.DCA), restrictions: noneToEmpty(f.DCB), endorsements: noneToEmpty(f.DCD),
   };
   if (!out.last || !out.dob) return null;
   return out;
 }
+const noneToEmpty = (v) => (v && !/^(NONE|N\/A|UNAVL)$/i.test(v.trim()) ? v.trim() : '');
+const fmtZip = (z) => { const d = String(z || '').replace(/\D/g, ''); return d.length > 5 && !/^0+$/.test(d.slice(5)) ? `${d.slice(0, 5)}-${d.slice(5, 9)}` : d.slice(0, 5); };
+function fmtHeight(v) {
+  const m = String(v || '').match(/(\d+)\s*(IN|CM)?/i);
+  if (!m) return '';
+  const n = +m[1];
+  if (/cm/i.test(m[2] || '')) return `${n} cm`;
+  return n > 0 ? `${Math.floor(n / 12)}′${n % 12}″` : '';
+}
+const EYES = { BLK: 'Black', BLU: 'Blue', BRO: 'Brown', GRY: 'Gray', GRN: 'Green', HAZ: 'Hazel', MAR: 'Maroon', PNK: 'Pink', DIC: 'Dichromatic', MUL: 'Multicolor', AMB: 'Amber' };
+const HAIR = { BAL: 'Bald', BLK: 'Black', BLN: 'Blond', BRO: 'Brown', GRY: 'Gray', RED: 'Red/Auburn', SDY: 'Sandy', WHI: 'White' };
 
 // ---------- MRZ (passports: TD3; passport cards / ID cards: TD1) ----------
 
@@ -416,7 +437,7 @@ function parseTD3(l1, l2) {
   };
   const comp = l2.slice(0, 10) + dob + l2[19] + exp + l2[27] + l2.slice(28, 43);
   checks.composite = checkOk(comp, l2[43]);
-  return finishMrz('passport', alphas(l1.slice(2, 5)), mrzName(l1.slice(5)), dob, exp, l2[20], num, checks);
+  return { ...finishMrz('passport', alphas(l1.slice(2, 5)), mrzName(l1.slice(5)), dob, exp, l2[20], num, checks), nationality: alphas(l2.slice(10, 13)).replace(/</g, ''), optional: l2.slice(28, 42).replace(/</g, '') };
 }
 function parseTD1(l1, l2, l3) {
   l1 = fit(l1, 30); l2 = fit(l2, 30); l3 = fit(l3, 30);
@@ -425,7 +446,7 @@ function parseTD1(l1, l2, l3) {
   const comp = l1.slice(5, 30) + dob + l2[6] + exp + l2[14] + l2.slice(18, 29);
   checks.composite = checkOk(comp, l2[29]);
   const kind = /^(I|A|C)/.test(l1) && alphas(l1.slice(2, 5)) === 'USA' ? 'passport card' : 'ID card';
-  return finishMrz(kind, alphas(l1.slice(2, 5)), mrzName(l3), dob, exp, l2[7], num, checks);
+  return { ...finishMrz(kind, alphas(l1.slice(2, 5)), mrzName(l3), dob, exp, l2[7], num, checks), nationality: alphas(l2.slice(15, 18)).replace(/</g, ''), optional: (l1.slice(15, 30) + l2.slice(18, 29)).replace(/</g, '') };
 }
 function finishMrz(kind, country, name, dob, exp, sexC, num, checks) {
   const y = (s, k) => iso(century(+s.slice(0, 2), k), +s.slice(2, 4), +s.slice(4, 6));
@@ -433,6 +454,7 @@ function finishMrz(kind, country, name, dob, exp, sexC, num, checks) {
     kind, country, ...name,
     dob: y(dob, 'birth'), exp: y(exp, 'expiry'), sex: mrzSex(sexC),
     docTail: num.replace(/</g, '').slice(-4),
+    docNumber: num.replace(/</g, ''),
     realId: true, // passports and passport cards are REAL ID-acceptable
     checks,
     valid: checks.dob && checks.exp,
@@ -501,6 +523,35 @@ export function docProblems(id, today = new Date()) {
   if (id.kind === 'license' && id.realId === false) p.push('not REAL ID');
   return p;
 }
+
+// ---------- last-name-first display and sorting ----------
+const PARTICLES = new Set(['VAN', 'VON', 'DER', 'DEN', 'DE', 'DA', 'DI', 'DEL', 'DELLA', 'LA', 'LE', 'DU', 'DOS', 'DAS', 'ST', 'SAINT', 'BIN', 'BEN', 'AL', 'EL', 'TER', 'TEN']);
+const SUFFIXES = new Set(['JR', 'SR', 'II', 'III', 'IV', 'V']);
+
+// Split a free-text "First Middle Last" name. Particles stay with the surname ("Danelle Van Der Koon"
+// -> last "Van Der Koon"); suffixes are kept apart ("John Smith Jr" -> last "Smith", suffix "Jr").
+export function splitName(name) {
+  const t = String(name || '').trim().split(/\s+/).filter(Boolean);
+  const suffix = [];
+  while (t.length > 2 && SUFFIXES.has(normName(t.at(-1)))) suffix.unshift(t.pop());
+  if (t.length < 2) return { first: '', last: t.join(' '), suffix: suffix.join(' ') };
+  let i = t.length - 1;
+  while (i > 1 && PARTICLES.has(normName(t[i - 1]))) i--;
+  return { first: t.slice(0, i).join(' '), last: t.slice(i).join(' '), suffix: suffix.join(' ') };
+}
+const lf = (last, first, suffix) => (first ? `${last}, ${first}` : last) + (suffix ? ` ${suffix}` : '');
+export const lastFirst = (name) => { const s = splitName(name); return lf(s.last, s.first, s.suffix); };
+export const idLastFirst = (id) => lf(id.last, [id.first, id.middle].filter(Boolean).join(' '), '');
+// Sort key: surname (ignoring particles' case/spacing), then given names.
+export const nameSortKey = (name) => { const s = splitName(name); return normName(s.last + ' ' + s.first); };
+export const idSortKey = (id) => normName(`${id.last} ${id.first} ${id.middle || ''}`);
+export const byKey = (f) => (a, b) => (f(a) < f(b) ? -1 : f(a) > f(b) ? 1 : 0);
+const withDetails = (label, sex, dob) => {
+  const bits = [sexWord(sex), fmtDate(dob)].filter(Boolean);
+  return bits.length ? `${label} (${bits.join(' - ')})` : label;
+};
+export const formatEntryLF = (p) => withDetails(lastFirst(p.name), p.sex, p.dob);
+export const idEntryLF = (id) => withDetails(idLastFirst(id), id.sex, id.dob);
 
 export const idDisplayName = (id) => [id.first, id.middle, id.last].filter(Boolean).join(' ');
 export const idEntry = (id) => formatEntry({ name: idDisplayName(id), sex: id.sex, dob: id.dob });

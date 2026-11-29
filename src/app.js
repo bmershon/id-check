@@ -1,6 +1,7 @@
 import {
   parseSheet, parseSheetLine, parseDob, sheetLinesFromOcr, voteSheetReads, expectedPaxCount, parseAamva, parseMrz, matchScan, docProblems,
   formatEntry, idEntry, idDisplayName, normName, sexWord, fmtDate,
+  formatEntryLF, idEntryLF, lastFirst, idLastFirst, nameSortKey, idSortKey, byKey,
 } from './parse.js';
 import { initBarcode, initOcr, readPdf417, ocr, grab, estimateSlope, MRZ_CHARS } from './engines.js';
 
@@ -57,13 +58,18 @@ const notes = (arr) => (arr && arr.length ? `<div class="note">${arr.map(esc).jo
 
 function render() {
   const d = derive();
+  // Lists are alphabetical by last name (matching above runs in scan order; sorting is display only).
+  d.check.sort(byKey(({ s }) => idSortKey(s.id)));
+  d.ok.sort(byKey(({ s }) => idSortKey(s.id)));
+  d.add.sort(byKey(({ s }) => idSortKey(s.id)));
+  d.wait.sort(byKey((e) => nameSortKey(e.name)));
   const li = (dot, who, actions, edit) => `<li><span class="dot ${dot}"></span><div class="who${edit ? ' tap' : ''}"${edit ? ` data-edit="${edit}"` : ''}>${who}</div>${actions || ''}</li>`;
   const flag = (e) => (e.uncertain ? ' <span class="tag">check spelling</span>' : '') + (e.joining ? ' <span class="tag join">joining · not on manifest</span>' : '');
   const list = (el, items, empty) => { $(el).innerHTML = items.length ? items.join('') : `<li class="empty">${empty}</li>`; };
 
   list('l-check', d.check.map(({ s, e, issues, docOnly }) => li('a',
-    `<span class="tap" data-edit="s:${s.sid}"><b>${esc(idDisplayName(s.id))}</b> <span class="sub">${esc(idSub(s.id))} · ${esc(docLabel(s.id))}</span></span>
-     <div class="sub tap" data-edit="e:${e.uid}">Trip sheet: ${esc(formatEntry(e))}${flag(e)}</div>${notes(issues)}
+    `<span class="tap" data-edit="s:${s.sid}"><b>${esc(idLastFirst(s.id))}</b> <span class="sub">${esc(idSub(s.id))} · ${esc(docLabel(s.id))}</span></span>
+     <div class="sub tap" data-edit="e:${e.uid}">Trip sheet: ${esc(formatEntryLF(e))}${flag(e)}</div>${notes(issues)}
      <div class="row" style="margin-top:6px">
        <button class="small" data-act="accept" data-sid="${s.sid}">${docOnly ? 'Accept anyway' : 'Same person'}</button>
        ${docOnly ? '' : `<button class="small" data-act="add" data-sid="${s.sid}">Different person — add</button>`}
@@ -71,20 +77,20 @@ function render() {
      </div>`)), 'Nothing to check.');
 
   list('l-wait', d.wait.map((e) => li('m',
-    `<b>${esc(e.name)}</b>${flag(e)} <span class="sub">${esc(entrySub(e))}</span>`,
+    `<b>${esc(lastFirst(e.name))}</b>${flag(e)} <span class="sub">${esc(entrySub(e))}</span>`,
     `<button class="small" data-act="checkid" data-key="${e.uid}" title="Scanner won't read it? Check the ID by hand">Check ID</button>`, `e:${e.uid}`)),
     sheet.length ? 'Everyone on the sheet is accounted for.' : 'Add the trip sheet above.');
 
   list('l-add', d.add.map(({ s, problems }) => li('b',
-    `<b>${esc(idDisplayName(s.id))}</b> <span class="sub">${esc(idSub(s.id))}</span>
+    `<b>${esc(idLastFirst(s.id))}</b> <span class="sub">${esc(idSub(s.id))}</span>
      <div class="sub">${esc(docLabel(s.id))}${s.res === 'add' ? ' · marked different person' : ''}${s.edited ? ' · edited' : ''}</div>${notes(problems)}`,
     `<button class="small" data-act="erase" data-sid="${s.sid}">Erase</button>`, `s:${s.sid}`)), 'No one to add.');
 
   // Boarded rows show what the ID says (tap to fix a misread) and the trip-sheet line it matched (tap to edit).
   list('l-ok', d.ok.map(({ s, e, notes: n }) => li('g',
-    `<span class="tap" data-edit="s:${s.sid}"><b>${esc(idDisplayName(s.id))}</b> <span class="sub">${esc(idSub(s.id))}</span></span>
+    `<span class="tap" data-edit="s:${s.sid}"><b>${esc(idLastFirst(s.id))}</b> <span class="sub">${esc(idSub(s.id))}</span></span>
      <div class="sub">${esc(docLabel(s.id))}${s.res === 'accept' ? ' · accepted' : ''}${s.edited ? ' · edited' : ''}</div>
-     <div class="sub tap" data-edit="e:${e.uid}">Trip sheet: ${esc(formatEntry(e))}${flag(e)}</div>${notes(n)}`,
+     <div class="sub tap" data-edit="e:${e.uid}">Trip sheet: ${esc(formatEntryLF(e))}${flag(e)}</div>${notes(n)}`,
     `<button class="small" data-act="erase" data-sid="${s.sid}">Undo</button>`)),
     'No one yet.');
 
@@ -123,9 +129,9 @@ function render() {
 // scanned IDs that matched no one, plus people added by hand ("joining") once their ID is checked.
 // A joining passenger who never shows wasn't on the manifest, so they're left out entirely.
 function reportText(d) {
-  const noShow = d.wait.filter((e) => !e.joining);
-  const add = [...d.ok.filter(({ e }) => e.joining).map(({ s }) => idEntry(s.id)), ...d.add.map(({ s }) => idEntry(s.id))];
-  const out = [`DID NOT SHOW (${noShow.length})`, ...(noShow.length ? noShow.map(formatEntry) : ['None'])];
+  const noShow = d.wait.filter((e) => !e.joining).sort(byKey((e) => nameSortKey(e.name)));
+  const add = [...d.ok.filter(({ e }) => e.joining).map(({ s }) => s.id), ...d.add.map(({ s }) => s.id)].sort(byKey(idSortKey)).map(idEntryLF);
+  const out = [`DID NOT SHOW (${noShow.length})`, ...(noShow.length ? noShow.map(formatEntryLF) : ['None'])];
   out.push('', `ADD TO TRIP (${add.length})`, ...(add.length ? add : ['None']));
   return out.join('\n');
 }
@@ -194,7 +200,7 @@ function accept(id) {
   const same = (a) => a.dob === id.dob && normName(a.last) === normName(id.last) && normName(a.first) === normName(id.first);
   const dup = scans.find((s) => s.res !== 'reject' && same(s.id));
   if (dup) { banner('b', `Already scanned: ${idDisplayName(id)}`); beep('b'); return; }
-  const s = { sid: nextSid++, id, res: null };
+  const s = { sid: nextSid++, id, res: null, at: new Date() };
   scans.push(s);
   const d = render();
   const c = d.check.find((x) => x.s === s);
@@ -428,8 +434,8 @@ function openEditor(target) {
   if (!isId && kind !== 'new' && !e && !s) return;
   edTarget = { kind, e, s };
   const idLike = !!s || isId;
-  $('ed-title').textContent = s ? 'Fix scanned ID' : isId ? 'Check ID by hand' : e ? (e.joining ? 'Edit joining passenger' : 'Edit trip-sheet entry') : 'Add joining passenger';
-  $('ed-sub').textContent = s ? `${docLabel(s.id)} — fix anything the scanner misread.`
+  $('ed-title').textContent = s ? idLastFirst(s.id) : isId ? 'Check ID by hand' : e ? (e.joining ? 'Edit joining passenger' : 'Edit trip-sheet entry') : 'Add joining passenger';
+  $('ed-sub').textContent = s ? 'Everything read from this ID. Fix a misread below.'
     : pre ? 'Filled in from the trip sheet. Compare with the ID in hand and correct anything that differs.'
     : isId ? 'Type the name, sex and birth date exactly as printed on the ID.'
     : e ? 'How this person is listed on the trip sheet (not their ID).' : 'Someone joining who is not on the manifest. Once their ID is checked they’ll be listed under Add to trip.';
@@ -448,13 +454,55 @@ function openEditor(target) {
   $('ed-err').textContent = '';
   $('ed-delete').hidden = kind === 'new' || isId;
   $('ed-delete').textContent = s ? 'Erase scan' : 'Remove from trip sheet';
-  $('ed-save').textContent = isId ? 'Save — check in' : 'Save';
+  $('ed-save').textContent = isId ? '+ Check in' : 'Save';
+  $('ed-details').innerHTML = s ? idDetailsHtml(s) : '';
+  $('ed-details').hidden = !s;
+  $('ed-fix').hidden = !s;
   ed.showModal();
   if (kind === 'new') $('ed-name').focus();
   if (isId && !pre) $('ed-first').focus();
+  if (s) { document.activeElement?.blur(); ed.scrollTop = 0; } // viewing an ID: no keyboard popping up over the details
 }
 
 ed.querySelectorAll('[data-sex]').forEach((b) => b.addEventListener('click', () => setSex(b.dataset.sex)));
+
+// Everything known about a checked ID: what was read, the document, and how it matched the trip sheet.
+const KIND_LABEL = { license: 'License / state ID barcode (PDF417)', passport: 'Passport (machine-readable lines)', 'passport card': 'Passport card (machine-readable lines)', 'ID card': 'ID card (machine-readable lines)', typed: 'Typed in by hand' };
+function ageOn(dob, now = new Date()) {
+  const [y, m, d] = dob.split('-').map(Number);
+  return now.getFullYear() - y - (now.getMonth() + 1 < m || (now.getMonth() + 1 === m && now.getDate() < d) ? 1 : 0);
+}
+function idDetailsHtml(s) {
+  const id = s.id, d = derive();
+  const c = d.check.find((x) => x.s === s), o = d.ok.find((x) => x.s === s), ad = d.add.find((x) => x.s === s);
+  const today = new Date().toISOString().slice(0, 10);
+  const rows = [];
+  const row = (k, v, cls) => { if (v) rows.push(`<dt>${esc(k)}</dt><dd${cls ? ` class="${cls}"` : ''}>${esc(v)}</dd>`); };
+  const status = c ? ['Check these', c.issues.join(' · '), 'warn'] : o ? ['Boarded', o.notes.join(' · '), 'ok'] : ad ? ['Add to trip — not on the manifest', ad.problems.join(' · '), 'info'] : s.res === 'reject' ? ['Marked not flying', '', ''] : ['', '', ''];
+  row('Status', status[0] + (status[1] ? ` — ${status[1]}` : ''), status[2]);
+  const e = (c || o)?.e;
+  if (e) row('Trip sheet', formatEntryLF(e));
+  row('Name on ID', [id.last, [id.first, id.middle].filter(Boolean).join(' ')].filter(Boolean).join(', '));
+  row('Sex', sexWord(id.sex) || 'Not given');
+  row('Birth date', id.dob ? `${fmtDate(id.dob)} (age ${ageOn(id.dob)})` : '');
+  row('Read from', KIND_LABEL[id.kind] || id.kind);
+  if (id.kind !== 'typed') {
+    row('Document number', id.docNumber || (id.docTail ? '··' + id.docTail : ''));
+    row('Issued by', [id.issuer, id.country].filter(Boolean).join(', '));
+    row('Nationality', id.nationality);
+    row('Issued', fmtDate(id.issued));
+    row('Expires', id.exp ? fmtDate(id.exp) + (id.exp < today ? ' — EXPIRED' : '') : '', id.exp && id.exp < today ? 'warn' : '');
+    if (id.kind === 'license') row('REAL ID', id.realId === true ? 'Yes (star)' : id.realId === false ? 'No — not REAL ID compliant' : 'Not indicated', id.realId === false ? 'warn' : '');
+    row('Address', id.address);
+    row('Height', id.height); row('Weight', id.weight); row('Eyes', id.eyes); row('Hair', id.hair);
+    row('License class', id.licenseClass); row('Restrictions', id.restrictions); row('Endorsements', id.endorsements);
+    row('Optional data', id.optional);
+    if (id.checks) row('Check digits', [['DOB', id.checks.dob], ['expiry', id.checks.exp], ['number', id.checks.num], ['overall', id.checks.composite]].map(([k, v]) => `${k} ${v ? '✓' : '✗'}`).join(' · '));
+  }
+  if (s.orig) row('Originally read', idEntryLF(s.orig) + ' (edited by hand since)', 'warn');
+  if (s.at) row('Checked at', s.at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+  return rows.join('');
+}
 
 // Numeric keypads on phones have no "/": type 03071981 and it becomes 03/07/1981.
 $('ed-dob').addEventListener('input', (ev) => {
@@ -477,6 +525,7 @@ $('ed-form').addEventListener('submit', (ev) => {
     if (!last) return err('Last name is required.');
     if (!dob) return err('Birth date is required for an ID.');
     if (s) {
+      s.orig ||= s.id; // keep what was actually read, shown in the details
       s.id = { ...s.id, first, middle, last, sex: edSex, dob };
       s.edited = true;
     } else {

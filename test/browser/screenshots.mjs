@@ -27,10 +27,10 @@ async function session(ctx) {
     await page.setInputFiles('#id-photo', id);
     if (!await poll(page, () => { const b = document.getElementById('banner'); return b.classList.contains('on') && !/Reading/.test(b.textContent); })) throw new Error('ID read timed out');
   }
-  await page.click('#l-wait li:has-text("Marcus Lee") [data-act=checkid]');
+  await page.click('#l-wait li:has-text("Lee, Marcus") [data-act=checkid]');
   await page.fill('#ed-dob', '06/12/1988');
   await page.click('#ed-form button[type=submit]');
-  await page.click('#l-wait li:has-text("Priya Raman") [data-act=checkid]');
+  await page.click('#l-wait li:has-text("Raman, Priya") [data-act=checkid]');
   await page.click('#ed-form button[type=submit]');
   await page.evaluate(() => window.scrollTo(0, 0));
   return page;
@@ -49,8 +49,12 @@ const shot = (page, name, opts = {}) => page.screenshot({ path: DOCS + name, ...
   await page.locator('#report-sec').screenshot({ path: DOCS + 'phone-report.png' });
   await page.addStyleTag({ content: 'header { position: sticky !important; }' });
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.click('#l-wait li:has-text("Tom Alvarez") [data-act=checkid]');
+  await page.click('#l-wait li:has-text("Alvarez, Tom") [data-act=checkid]');
   await shot(page, 'phone-check-id.png');
+  await page.click('#ed-cancel');
+  // Tap a scanned passenger: everything read from their ID
+  await page.click('#l-ok span.tap:has-text("Doe, Jane")');
+  await shot(page, 'phone-details.png');
   await ctx.close();
 }
 // Phone, dark
