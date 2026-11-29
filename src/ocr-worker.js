@@ -11,6 +11,8 @@ self.onmessage = async ({ data }) => {
       self.postMessage({ id, ok: true });
     } else if (type === 'ocr') {
       engine.setVariable('tessedit_char_whitelist', data.whitelist || '');
+      // Page segmentation mode: 3 = auto (default), 4 = single column, 6 = one uniform block of text.
+      engine.setVariable('tessedit_pageseg_mode', String(data.psm || 3));
       engine.loadImage(data.image);
       const text = engine.getText();
       engine.clearImage();

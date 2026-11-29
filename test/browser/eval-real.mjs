@@ -39,6 +39,23 @@ for (const f of Object.keys(gt.sheets)) {
 }
 console.log(`[${which}] passengers found across both sheets: ${allFound.size}/${truth.length}`);
 
+// --- any photo in training-data/ with a same-named .txt answer key (one "Name (Sex - m/d/yy)" per line)
+for (const f of (await (await import('node:fs/promises')).readdir(TD)).filter((f) => /\.(jpe?g|png|heic)$/i.test(f))) {
+  const keyFile = TD + f.replace(/\.\w+$/, '.txt');
+  let key;
+  try { key = (await readFile(keyFile, 'utf8')).split('\n').map(parseSheetLine).filter(Boolean); } catch { continue; }
+  const p = await open();
+  const t0 = Date.now();
+  await p.setInputFiles('#sheet-photo', TD + f);
+  await p.poll(() => /passengers|No names|Could not/.test(document.getElementById('sheet-count').textContent + document.getElementById('sheet-status').textContent) && !document.querySelector('#sheet-status .busy'));
+  const got = parseSheet((await p.textContent('#report')).split('\n\nADD TO TRIP')[0].split('\n').slice(1).join('\n'));
+  const k = (e) => normName(e.name) + '|' + e.dob + '|' + e.sex;
+  const exact = key.filter((t) => got.some((g) => k(g) === k(t))).length;
+  const status = await p.textContent('#sheet-status');
+  console.log(`[${which}] keyed sheet ${f}: ${exact}/${key.length} exact, ${got.length - exact} extra/wrong (${Date.now() - t0}ms) — app says: ${status.split('.')[0]}`);
+  await p.close();
+}
+
 // --- IDs
 const idCase = async (label, file, exp) => {
   const p = await open();

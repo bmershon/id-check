@@ -50,16 +50,17 @@ function call(msg, transfer) {
     worker.postMessage({ ...msg, id }, transfer || []);
   });
 }
-export async function ocr(imageData, whitelist = '') {
+export async function ocr(imageData, whitelist = '', psm = 3) {
   await initOcr();
-  const r = await call({ type: 'ocr', image: imageData, whitelist }, [imageData.data.buffer]);
+  const r = await call({ type: 'ocr', image: imageData, whitelist, psm }, [imageData.data.buffer]);
   return r.text;
 }
 
 // ---------- images ----------
 
 // Draw a source (video, bitmap) region to a canvas scaled to `width` (or max side), grayscale + contrast stretch.
-export function grab(src, sx, sy, sw, sh, { width, maxSide, gray = true } = {}) {
+// `slope` straightens text that runs downhill by `slope` px per px (a vertical shear: y' = y - slope*x).
+export function grab(src, sx, sy, sw, sh, { width, maxSide, gray = true, slope = 0 } = {}) {
   let scale = 1;
   if (width) scale = width / sw;
   else if (maxSide) scale = Math.min(1, maxSide / Math.max(sw, sh));
@@ -67,11 +68,42 @@ export function grab(src, sx, sy, sw, sh, { width, maxSide, gray = true } = {}) 
   const c = new OffscreenCanvasOrCanvas(w, h);
   const ctx = c.getContext('2d', { willReadFrequently: true });
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(src, sx, sy, sw, sh, 0, 0, w, h);
+  if (!slope) ctx.drawImage(src, sx, sy, sw, sh, 0, 0, w, h);
+  else {
+    // Pull in extra rows above/below (clamped to the image: Safari draws nothing for out-of-bounds source rects).
+    const H = src.videoHeight || src.height, X = Math.abs(slope) * sw;
+    const y0 = Math.max(0, sy - X), y1 = Math.min(H, sy + sh + X);
+    ctx.setTransform(1, -slope, 0, 1, 0, 0);
+    ctx.drawImage(src, sx, y0, sw, y1 - y0, 0, (y0 - sy) * scale, w, (y1 - y0) * scale);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
   const img = ctx.getImageData(0, 0, w, h);
   if (gray) stretchGray(img);
   return img;
 }
+// Estimate how much text lines in a region slope (px down per px right), within about ±4°:
+// shear the dark pixels at each candidate slope and keep the one whose row histogram is peakiest.
+export function estimateSlope(src, sx, sy, sw, sh) {
+  const img = grab(src, sx, sy, sw, sh, { width: 800 });
+  const { data, width: W, height: H } = img;
+  let sum = 0;
+  for (let i = 0; i < data.length; i += 4) sum += data[i];
+  const thr = (sum / (W * H)) * 0.6;
+  const xs = [], ys = [];
+  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 2) if (data[(y * W + x) * 4] < thr) { xs.push(x); ys.push(y); }
+  if (xs.length < 200) return 0;
+  const MAX = 0.07, off = Math.ceil(MAX * W) + 1, hist = new Float64Array(H + 2 * off);
+  let best = 0, bestScore = -1;
+  for (let a = -MAX; a <= MAX + 1e-9; a += 0.0025) {
+    hist.fill(0);
+    for (let i = 0; i < xs.length; i++) hist[Math.round(ys[i] - a * xs[i]) + off]++;
+    let s = 0;
+    for (let k = 0; k < hist.length; k++) s += hist[k] * hist[k];
+    if (s > bestScore) { bestScore = s; best = a; }
+  }
+  return best;
+}
+
 function OffscreenCanvasOrCanvas(w, h) {
   if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h);
   const c = document.createElement('canvas');

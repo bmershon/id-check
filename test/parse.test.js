@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  parseSheet, parseSheetLine, sheetLinesFromOcr, parseAamva, parseMrz, matchScan, docProblems, idEntry, checkDigit, parseDob,
+  parseSheet, parseSheetLine, sheetLinesFromOcr, parseAamva, parseMrz, matchScan, docProblems, idEntry, checkDigit, parseDob, voteSheetReads, stripSharedLead, expectedPaxCount,
 } from '../src/parse.js';
 
 test('trip sheet: JetInsight lines, OCR noise, dedupe across legs', () => {
@@ -29,6 +29,37 @@ test('trip sheet: checkbox misread as leading letters is dropped', () => {
   assert.equal(parseSheetLine('O Jane Q Doe (Female - 3/7/81)').name, 'Jane Q Doe');
   assert.equal(parseSheetLine('Al Smith (Male - 1/1/70)').name, 'Al Smith');
   assert.equal(parseSheetLine('JO SMITH (Female - 1/1/70)').name, 'Jo Smith');
+});
+
+test('sheet OCR voting across passes', () => {
+  const lines = voteSheetReads([
+    'Jane Doe (Female - 3/7/81)\nJohn Smith (Male - 1/2/90)',
+    'Jane Doe (Female - 3/7/81)\nJohn Srnith (Male - 1/2/90)\nJohn Smith (Male - 1/2/90)', // same line in two strips
+    'Jane Doe (Fernale - 3/7/81)\nJohn Smith (Male - 1/2/90)\nCut Of (Male - 9/9/99)',
+  ]);
+  assert.deepEqual(lines, ['Jane Doe (Female - 3/7/1981)', 'John Smith (Male - 1/2/1990)', 'Cut Of (Male - 9/9/1999)  ??']);
+  assert.deepEqual(voteSheetReads(['Wheels up 10:30', 'Mary Jones']), ['Mary Jones  ??']);
+});
+
+test('shared checkbox lead across lines is stripped', () => {
+  const ppl = ['OAditya Peri', 'OAmanda Schuh', 'OBenjamin Newton', 'Cody Tolve', 'OCrystal Moen'].map((name) => ({ name }));
+  assert.deepEqual(stripSharedLead(ppl).map((p) => p.name), ['Aditya Peri', 'Amanda Schuh', 'Benjamin Newton', 'Cody Tolve', 'Crystal Moen']);
+  const tok = ['oO Aditya Peri', 'oO Amanda Schuh', 'oO Benjamin Newton', 'Cody Tolve'].map((name) => ({ name }));
+  assert.deepEqual(stripSharedLead(tok).map((p) => p.name), ['Aditya Peri', 'Amanda Schuh', 'Benjamin Newton', 'Cody Tolve']);
+  // real names that happen to share a first name are left alone
+  const real = ['Ben Adams', 'Ben Brown', 'Ben Clark', 'Amy Dunn'].map((name) => ({ name }));
+  assert.deepEqual(stripSharedLead(real).map((p) => p.name), ['Ben Adams', 'Ben Brown', 'Ben Clark', 'Amy Dunn']);
+});
+
+test('expected passenger count from the sheet', () => {
+  assert.equal(expectedPaxCount(['Crew\n  Pax (24)  O Aditya Peri', 'Pax (24)', 'Pax (21)']), 24);
+  assert.equal(expectedPaxCount(['Passengers: 7']), 7);
+  assert.equal(expectedPaxCount(['no count here']), null);
+});
+
+test('voting: same birth date + shared surname is one person', () => {
+  const v = voteSheetReads(['Aditya Peri (Male - 1/20/84)', 'Aditya Peri (Male - 1/20/84)', 'pi. a Aditus Peri (Male - 1/20/84)']);
+  assert.deepEqual(v, ['Aditya Peri (Male - 1/20/1984)']);
 });
 
 test('trip sheet: plain names and LAST, FIRST', () => {

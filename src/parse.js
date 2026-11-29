@@ -212,6 +212,98 @@ export function sheetLinesFromOcr(text) {
   return [...new Set(lines.map(parseSheetLine).filter(Boolean).map((p) => p.name + '  ??'))];
 }
 
+// Combine several OCR passes over the same sheet (whole page + overlapping strips).
+// Every "Name (Sex - DOB)" read is a vote; reads with the same DOB and a similar name are the
+// same person. A person seen only once is kept but marked "??" (could be a misread or a line
+// cut in half at a strip edge). If no pass finds any full rows, fall back to plain names.
+export function voteSheetReads(texts) {
+  const groups = []; // { dob, votes: Map(formatted -> { p, n }), total }
+  // Same person? With the same birth date, one shared name word is enough ("pi. a Aditus Peri" = "Aditya Peri");
+  // across different dates (merging a misread date) the names must agree more closely.
+  const similar = (a, b, sameDob) => {
+    const x = normName(a), y = normName(b);
+    if (x === y || (Math.abs(x.length - y.length) <= 2 && editDistance(x, y) <= 2)) return true; // editDistance returns 3 for "far apart"
+    const ta = x.split(' '), tb = y.split(' ');
+    const shared = ta.filter((t) => t.length > 2 && tb.some((u) => tokEq(t, u))).length;
+    return shared >= (sameDob ? 1 : Math.min(2, ta.length, tb.length));
+  };
+  for (const text of texts) {
+    const seen = new Set(); // one vote per person per pass (overlapping strips read a line twice)
+    for (const l of String(text || '').split(/\r?\n/)) {
+      if (!ROW.test(l)) continue;
+      const p = parseSheetLine(l);
+      if (!p || !p.dob) continue;
+      let g = groups.find((g) => g.dob === p.dob && [...g.votes.values()].some((v) => similar(v.p.name, p.name, true)));
+      if (!g) groups.push((g = { dob: p.dob, votes: new Map(), total: 0, first: groups.length }));
+      const f = formatEntry(p);
+      const gk = groups.indexOf(g) + '|' + f;
+      if (seen.has(gk)) continue;
+      seen.add(gk);
+      const v = g.votes.get(f) || { p, n: 0 };
+      v.n++;
+      g.votes.set(f, v);
+      g.total++;
+    }
+  }
+  if (!groups.length) return sheetLinesFromOcr(texts.join('\n'));
+  // A misread birth date (5/27 vs 8/27) splits one person in two: merge groups with a similar name
+  // whose dates differ by a digit or two into the bigger group; the majority date then wins.
+  const bestOf = (g) => [...g.votes.values()].sort((a, b) => b.n - a.n)[0].p;
+  for (let i = 0; i < groups.length; i++) {
+    for (let j = 0; j < groups.length; j++) {
+      const A = groups[i], B = groups[j];
+      if (i === j || !A || !B || A.total < B.total) continue;
+      if (editDistance(A.dob, B.dob) <= 1 && similar(bestOf(A).name, bestOf(B).name)) {
+        for (const [f, v] of B.votes) { const w = A.votes.get(f) || { p: v.p, n: 0 }; w.n += v.n; A.votes.set(f, w); }
+        A.total += B.total;
+        groups[j] = null;
+      }
+    }
+  }
+  // A long line split in two leaves a one-word fragment ("ava (Male - 11/19/85)") sharing a full entry's date: drop it.
+  const live = groups.filter(Boolean);
+  const kept = live.filter((g) => !(tokens(bestOf(g).name).length < 2 && live.some((h) => h !== g && h.dob === g.dob && tokens(bestOf(h).name).length >= 2)));
+  const picked = kept.map((g) => {
+    const best = [...g.votes.values()].sort((a, b) => b.n - a.n || tokens(b.p.name).length - tokens(a.p.name).length)[0];
+    return { ...best.p, uncertain: g.total < 2 || best.p.uncertain };
+  });
+  return stripSharedLead(picked).map((p) => formatEntry(p) + (p.uncertain ? '  ??' : ''));
+}
+
+// Names on a list don't all start the same way. If many lines begin with the same short
+// non-name token ("O", "CO", "[]" — a checkbox) or the same capital glued to the real name
+// ("OAditya", "OAmanda"), that's the checkbox: strip it from every line.
+export function stripSharedLead(people) {
+  if (people.length < 4) return people;
+  const often = (counts) => new Set([...counts].filter(([, n]) => n >= 3 && n >= people.length * 0.25).map(([k]) => k));
+  const tally = (keys) => keys.reduce((m, k) => (k ? m.set(k, (m.get(k) || 0) + 1) : m), new Map());
+  const looksLikeName = (t) => /^[A-Z][a-z'-]+$/.test(t);
+  const sharedTok = often(tally(people.map((p) => {
+    const t = p.name.split(' ');
+    return t.length > 2 && !looksLikeName(t[0]) && t[0].length <= 3 ? t[0].toUpperCase() : null;
+  })));
+  const glued = /^([A-Z0-9])(?=[A-Z][a-z])/;
+  const sharedCap = often(tally(people.map((p) => p.name.match(glued)?.[1])));
+  return people.map((p) => {
+    let t = p.name.split(' ');
+    if (t.length > 2 && sharedTok.has(t[0].toUpperCase())) t = t.slice(1);
+    let name = t.join(' ');
+    const m = name.match(glued);
+    if (m && sharedCap.has(m[1])) name = name.slice(1);
+    return name === p.name ? p : { ...p, name };
+  });
+}
+
+// The sheet often states how many passengers to expect, e.g. "Pax (24)". Most common reading wins.
+export function expectedPaxCount(texts) {
+  const counts = new Map();
+  for (const t of texts) for (const m of String(t || '').matchAll(/\b(?:pax|passengers?)\s*[(\[{:]\s*(\d{1,3})\s*[)\]}]?/gi)) {
+    const n = +m[1];
+    if (n > 0 && n < 400) counts.set(n, (counts.get(n) || 0) + 1);
+  }
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+}
+
 export function formatEntry(p) {
   const bits = [sexWord(p.sex), fmtDate(p.dob)].filter(Boolean);
   return bits.length ? `${p.name} (${bits.join(' - ')})` : p.name;

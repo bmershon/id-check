@@ -1,8 +1,8 @@
 import {
-  parseSheet, parseSheetLine, parseDob, sheetLinesFromOcr, parseAamva, parseMrz, matchScan, docProblems,
+  parseSheet, parseSheetLine, parseDob, sheetLinesFromOcr, voteSheetReads, expectedPaxCount, parseAamva, parseMrz, matchScan, docProblems,
   formatEntry, idEntry, idDisplayName, normName, sexWord, fmtDate,
 } from './parse.js';
-import { initBarcode, initOcr, readPdf417, ocr, grab, MRZ_CHARS } from './engines.js';
+import { initBarcode, initOcr, readPdf417, ocr, grab, estimateSlope, MRZ_CHARS } from './engines.js';
 
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -100,9 +100,16 @@ function render() {
 
   const unsure = sheet.filter((e) => e.uncertain).length;
   $('sheet-count').textContent = sheet.length ? `· ${sheet.length} passengers` : '';
-  if (!sheetBusy) $('sheet-status').textContent = unsure
-    ? `${unsure} name${unsure > 1 ? 's' : ''} marked “check spelling” — tap a name to fix it.`
-    : sheet.length ? 'Tap any name to fix it.' : '';
+  if (!sheetBusy) {
+    const msgs = [];
+    if (expected && sheet.length < expected) msgs.push(`⚠️ Found ${sheet.length} of the ${expected} passengers the sheet lists. Add the missing ${expected - sheet.length} by hand, or retake a closer, flatter photo.`);
+    else if (expected && sheet.length > expected) msgs.push(`⚠️ Found ${sheet.length} but the sheet lists ${expected}. Look for duplicates or misreads.`);
+    else if (expected) msgs.push(`✓ All ${expected} passengers on the sheet found.`);
+    if (unsure) msgs.push(`${unsure} name${unsure > 1 ? 's' : ''} marked “check spelling”.`);
+    if (sheet.length) msgs.push('Tap any name to fix it.');
+    $('sheet-status').textContent = msgs.join(' ');
+    $('sheet-status').classList.toggle('warnline', !!expected && sheet.length !== expected);
+  }
 
   $('report').textContent = reportText(d);
   $('report-warn').innerHTML = d.check.length
@@ -118,6 +125,7 @@ function reportText(d) {
 
 // ---------- trip sheet ----------
 let sheetBusy = false;
+let expected = null; // passenger count printed on the sheet, e.g. "Pax (24)"
 
 $('sheet-photo').addEventListener('change', async (ev) => {
   const files = [...ev.target.files];
@@ -127,11 +135,14 @@ $('sheet-photo').addEventListener('change', async (ev) => {
   let added = 0;
   try {
     for (const [i, f] of files.entries()) {
-      status.innerHTML = `<span class="busy"></span> Reading page ${files.length > 1 ? `${i + 1} of ${files.length}` : ''}…`;
+      const page = files.length > 1 ? ` page ${i + 1} of ${files.length}` : '';
       const bmp = await createImageBitmap(f);
-      const text = await ocr(grab(bmp, 0, 0, bmp.width, bmp.height, { maxSide: 2600 }));
+      const { lines, expected: exp } = await readSheetImage(bmp, (k, n) => {
+        status.innerHTML = `<span class="busy"></span> Reading trip sheet${page}… ${Math.round((k / n) * 100)}%`;
+      });
       bmp.close?.();
-      added += addEntries(sheetLinesFromOcr(text).map((l) => {
+      if (exp) expected = exp;
+      added += addEntries(lines.map((l) => {
         const p = parseSheetLine(l);
         if (p && l.includes('??')) p.uncertain = true;
         return p;
@@ -379,7 +390,7 @@ $('copy-report').addEventListener('click', async () => {
 
 $('clear-all').addEventListener('click', () => {
   if (!confirm('Erase the trip sheet and all scans?')) return;
-  scans = []; sheet = []; votes = new Map();
+  scans = []; sheet = []; votes = new Map(); expected = null;
   $('banner').classList.remove('on');
   render();
 });
@@ -500,6 +511,48 @@ $('paste-form').addEventListener('submit', (ev) => {
   render();
   $('sheet-status').textContent = `Added ${n} passenger${n === 1 ? '' : 's'}${found.length > n ? ` (${found.length - n} already on the list)` : ''}.`;
 });
+
+// OCR a trip-sheet photo -> list of "Name (Sex - m/d/yyyy)" lines ("  ??" = unsure).
+// Tesseract's page layout often skips a dot-printed, tilted passenger block as "not text", so we
+// also read the page in overlapping horizontal strips as uniform text blocks (PSM 6) at two
+// strip sizes and scales, then let all passes vote per person. Tuned on real trip-sheet photos.
+// Passes run in order, best first; we stop early once we have as many confident names as the
+// sheet says to expect ("Pax (24)").
+const SHEET_PASSES = [
+  { strips: 6, overlap: 0.5, side: 2200, psm: 6 },
+  { strips: 1, overlap: 0, side: 2600, psm: 3 },
+  { strips: 10, overlap: 0.6, side: 2200, psm: 6 },
+  { strips: 8, overlap: 0.5, side: 1600, psm: 6 },
+];
+async function readSheetImage(bmp, onProgress = () => {}, { passes = SHEET_PASSES, deskew = true, raw = false } = {}) {
+  const W = bmp.width, H = bmp.height;
+  const jobs = [];
+  for (const [pi, c] of passes.entries()) {
+    const step = H / c.strips, h = Math.min(H, step * (1 + c.overlap));
+    for (let y = 0; y < H - step * 0.5; y += step) jobs.push({ pi, c, y, h: Math.min(h, H - y) });
+  }
+  const texts = passes.map(() => []);
+  const result = () => {
+    const joined = texts.filter((t) => t.length).map((t) => t.join('\n'));
+    return { lines: raw ? joined : voteSheetReads(joined), expected: expectedPaxCount(joined) };
+  };
+  for (const [k, j] of jobs.entries()) {
+    // Finished a pass? If confident names already match the expected count, skip the rest.
+    if (k > 0 && j.pi !== jobs[k - 1].pi && !raw) {
+      const r = result();
+      if (r.expected && r.lines.filter((l) => !l.includes('??')).length === r.expected) { onProgress(1, 1); return r; }
+    }
+    onProgress(k, jobs.length);
+    // Photos have perspective: lower lines tilt more than upper ones, so straighten each strip on its own.
+    const slope = deskew && j.c.strips > 1 ? estimateSlope(bmp, 0, j.y, W, j.h) : 0;
+    texts[j.pi].push(await ocr(grab(bmp, 0, j.y, W, j.h, { maxSide: j.c.side, slope }), '', j.c.psm));
+  }
+  onProgress(jobs.length, jobs.length);
+  return result();
+}
+
+// Local testing only: open the page with #debug to expose the OCR helpers to test scripts.
+if (location.hash === "#debug") window.__idcheck = { readSheetImage, ocr, grab, estimateSlope, sheetLinesFromOcr, parseSheetLine, voteSheetReads };
 
 // Warm up the engines in the background so the first scan is fast.
 render();
