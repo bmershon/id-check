@@ -36,7 +36,8 @@ function derive() {
     if (s.res === 'add') { add.push({ s, problems }); continue; }
     const avail = sheet.filter((e) => !claimed.has(key(e)));
     const m = matchScan(s.id, avail);
-    if (m.status === 'new') { add.push({ s, problems }); continue; }
+    // Not on the manifest: ask before adding (res 'add' = confirmed joining, handled above).
+    if (m.status === 'new') { check.push({ s, e: null, issues: ['Not on the manifest', ...problems], newPerson: true }); continue; }
     const e = avail[m.entryIndex];
     claimed.add(key(e));
     const issues = [...(m.status === 'mismatch' ? m.notes : []), ...problems];
@@ -67,12 +68,14 @@ function render() {
   const flag = (e) => (e.uncertain ? ' <span class="tag">check spelling</span>' : '') + (e.joining ? ' <span class="tag join">joining · not on manifest</span>' : '');
   const list = (el, items, empty) => { $(el).innerHTML = items.length ? items.join('') : `<li class="empty">${empty}</li>`; };
 
-  list('l-check', d.check.map(({ s, e, issues, docOnly }) => li('a',
+  list('l-check', d.check.map(({ s, e, issues, docOnly, newPerson }) => li('a',
     `<span class="tap" data-edit="s:${s.sid}"><b>${esc(idLastFirst(s.id))}</b> <span class="sub">${esc(idSub(s.id))} · ${esc(docLabel(s.id))}</span></span>
-     <div class="sub tap" data-edit="e:${e.uid}">Trip sheet: ${esc(formatEntryLF(e))}${flag(e)}</div>${notes(issues)}
+     ${e ? `<div class="sub tap" data-edit="e:${e.uid}">Trip sheet: ${esc(formatEntryLF(e))}${flag(e)}</div>` : ''}${notes(issues)}
      <div class="row" style="margin-top:6px">
-       <button class="small" data-act="accept" data-sid="${s.sid}">${docOnly ? 'Accept anyway' : 'Same person'}</button>
-       ${docOnly ? '' : `<button class="small" data-act="add" data-sid="${s.sid}">Different person — add</button>`}
+       ${newPerson
+         ? `<button class="small primary" data-act="add" data-sid="${s.sid}">+ Yes, joining — add to trip</button>`
+         : `<button class="small" data-act="accept" data-sid="${s.sid}">${docOnly ? 'Accept anyway' : 'Same person'}</button>
+            ${docOnly ? '' : `<button class="small" data-act="add" data-sid="${s.sid}">Different person — add</button>`}`}
        <button class="small" data-act="reject" data-sid="${s.sid}">Not flying</button>
      </div>`)), 'Nothing to check.');
 
@@ -185,12 +188,13 @@ function beep(kind) {
   navigator.vibrate?.(kind === 'g' ? 60 : [60, 60, 60]);
 }
 let bannerTimer;
-function banner(kind, title, sub) {
+// actionHtml: optional trusted button markup (e.g. "+ Add to trip"); a banner with a button stays up longer.
+function banner(kind, title, sub, actionHtml = '') {
   const b = $('banner');
   b.className = `banner on ${kind}`;
-  b.innerHTML = esc(title) + (sub ? `<small>${esc(sub)}</small>` : '');
+  b.innerHTML = esc(title) + (sub ? `<small>${esc(sub)}</small>` : '') + (actionHtml ? `<div class="row" style="margin-top:8px">${actionHtml}</div>` : '');
   clearTimeout(bannerTimer);
-  bannerTimer = setTimeout(() => b.classList.remove('on'), 8000);
+  bannerTimer = setTimeout(() => b.classList.remove('on'), actionHtml ? 30000 : 8000);
 }
 
 // ---------- accepting a scanned ID ----------
@@ -206,12 +210,12 @@ function accept(id) {
   const c = d.check.find((x) => x.s === s);
   const o = d.ok.find((x) => x.s === s);
   if (o) { banner('g', `✓ ${o.e.name}`, o.notes.join(' · ')); beep('g'); }
-  else if (c) { banner('a', `Check: ${idDisplayName(id)}`, c.issues.join(' · ')); beep('a'); }
-  else {
-    const p = docProblems(id);
-    banner('b', `Not on trip sheet: ${idDisplayName(id)}`, ['Added to “Add to trip”', ...p].join(' · '));
+  else if (c && c.newPerson) {
+    banner('a', `Not on the manifest: ${idDisplayName(id)}`, ['Joining? Add them to the trip', ...docProblems(id)].join(' · '),
+      `<button class="small primary" data-act="add" data-sid="${s.sid}">+ Add to trip</button><button class="small" data-act="reject" data-sid="${s.sid}">Not flying</button>`);
     beep('b');
   }
+  else if (c) { banner('a', `Check: ${idDisplayName(id)}`, c.issues.join(' · ')); beep('a'); }
 }
 
 function handleBarcode(text, live = true) {
@@ -379,7 +383,10 @@ document.addEventListener('click', (ev) => {
   }
   const s = scans.find((x) => String(x.sid) === b.dataset.sid);
   switch (b.dataset.act) {
-    case 'accept': case 'add': case 'reject': s.res = b.dataset.act; break;
+    case 'accept': case 'add': case 'reject':
+      s.res = b.dataset.act;
+      if (b.closest('#banner')) banner(s.res === 'add' ? 'b' : 'g', s.res === 'add' ? `Added to trip: ${idDisplayName(s.id)}` : `Not flying: ${idDisplayName(s.id)}`);
+      break;
     case 'erase': scans = scans.filter((x) => x !== s); break;
     case 'checkid': openEditor('id:' + b.dataset.key); return;
   }
@@ -609,6 +616,20 @@ async function readSheetImage(bmp, onProgress = () => {}, { passes = SHEET_PASSE
 
 // Local testing only: open the page with #debug to expose the OCR helpers to test scripts.
 if (location.hash === "#debug") window.__idcheck = { readSheetImage, ocr, grab, estimateSlope, sheetLinesFromOcr, parseSheetLine, voteSheetReads };
+
+// ---------- offline ----------
+// sw.js keeps a copy of this page so it opens with no signal (see src/sw.js). Needs https (or localhost).
+{
+  const built = document.querySelector('meta[name=build]')?.content;
+  const version = built && !built.includes('__') ? new Date(built).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+  const el = $('offline-status');
+  const show = (ok) => { el.textContent = (ok ? '✓ Works offline · ' : '') + (version ? `version ${version}` : ''); };
+  show(false);
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => show(true)).catch(() => {});
+  }
+  if (!navigator.onLine) banner('b', 'Offline — using the copy saved on this phone', version ? `Version ${version}` : '');
+}
 
 // Warm up the engines in the background so the first scan is fast.
 render();

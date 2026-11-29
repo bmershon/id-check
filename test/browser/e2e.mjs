@@ -28,7 +28,11 @@ const scan = async (f) => {
   await poll(() => { const b = document.getElementById('banner'); return b.classList.contains('on') && !/Reading/.test(b.textContent); });
   console.log(`  ${f.split('/').pop()}: ${await page.textContent('#banner')}`);
 };
-await scan(OUT + 'dl.png'); await scan(OUT + 'p1.png'); await scan(OUT + 'p2.png'); await scan(OUT + 'dl.png');
+await scan(OUT + 'dl.png'); await scan(OUT + 'p1.png'); await scan(OUT + 'p2.png');
+// John Smith is not on the manifest: confirm from the banner's one-tap button
+await page.click('#banner [data-act=add]');
+console.log('  after banner add: ' + await page.textContent('#banner'));
+await scan(OUT + 'dl.png');
 // Editor: fix a scanned name, and add a passenger by hand with a keypad-typed birth date.
 await page.click('#l-add [data-edit]');
 await page.fill('#ed-first', 'Jon');
@@ -56,6 +60,8 @@ await page.fill('#ed-first', 'Mia'); await page.fill('#ed-last', 'Walk');
 await page.click('#editor [data-sex=F]');
 await page.locator('#ed-dob').pressSequentially('05052005');
 await page.click('#ed-form button[type=submit]');
+// ...not on the manifest either: confirm from the Check these list
+await page.click('#l-check li:has-text("Walk, Mia") [data-act=add]');
 console.log('report:\n' + await page.textContent('#report'));
 console.log('tally: ' + await page.textContent('#tally'));
 await page.screenshot({ path: OUT + `shot-${which}.png`, fullPage: true });

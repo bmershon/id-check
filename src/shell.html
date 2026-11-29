@@ -4,8 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- No network, ever: everything this page needs is inside this file. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; img-src blob: data:; media-src blob: mediastream:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; worker-src blob: 'self'; style-src 'unsafe-inline'; img-src blob: data:; media-src blob: mediastream:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
+<meta name="build" content="__BUILD__">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0071dc">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Ccircle%20cx%3D%2216%22%20cy%3D%2216%22%20r%3D%2215%22%20fill%3D%22%23ffc220%22%20fill-opacity%3D%22.35%22%2F%3E%3Ccircle%20cx%3D%2216%22%20cy%3D%2216%22%20r%3D%2211%22%20fill%3D%22%23ffc220%22%2F%3E%3C%2Fsvg%3E">
@@ -226,6 +227,7 @@ textarea { min-height: 180px; font: 14px/1.5 ui-monospace, Menlo, monospace; res
 <footer class="foot">
   <p>Runs entirely on this device. Nothing is saved or sent, and closing the tab erases everything.</p>
   <p>Scanning does not replace comparing the photo on the ID to the person.</p>
+  <p id="offline-status"></p>
 </footer>
 <dialog id="editor">
   <form id="ed-form" novalidate>

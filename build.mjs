@@ -76,8 +76,12 @@ const blocks = [
 ].join('\n');
 
 const shell = await readFile('src/shell.html', 'utf8');
+const built = new Date().toISOString();
 const html = shell
+  .replace('__BUILD__', built)
   .replace('<!--DATA-->', () => blocks)
   .replace('/*APP*/', () => app.replaceAll('</script', '<\\/script'));
 await writeFile('index.html', html);
+// Service worker for offline use; must be a real file next to index.html (same origin and scope).
+await writeFile('sw.js', await readFile('src/sw.js', 'utf8'));
 console.log(`index.html  ${(html.length / 1e6).toFixed(1)} MB`);

@@ -38,7 +38,7 @@ Check passengers' IDs at the airstair against the trip sheet, the way an airline
    - **Boarded**: the ID matches the trip sheet.
    - **Check these**: the name matches but DOB or sex differs, the ID is expired, or the license isn't REAL ID. Choose *Same person*, *Different person — add*, or *Not flying*.
    - **Expected — not checked in**: on the sheet, no ID checked yet.
-   - **Add to trip**: a checked ID that isn't on the manifest, including joining passengers.
+   - **Add to trip**: someone flying who isn't on the manifest, including joining passengers. Scan an ID that isn't on the manifest and the result shows **+ Add to trip** to confirm in one tap. Until you confirm, they wait under **Check these** with **+ Yes, joining — add to trip** / **Not flying**.
 3. **Send to dispatch.** **Copy** gives a ready-to-paste block for the secure email:
 
    ```
@@ -69,7 +69,15 @@ It then opens full-screen from an icon, like an app.
 3. Tap **Add to Home screen** (it may say **Install app**).
 4. Tap **Add** (or **Install**).
 
-The icon still loads the page from the web each time, so you need a connection to open it. The phone may ask for camera access again the first time you open it from the icon.
+## Works offline
+
+After you open it once with a connection, the phone keeps a copy, so it opens with no signal. The bottom of the page shows **✓ Works offline · version …** once the copy is saved.
+
+- **With a connection**, you get the latest version and the saved copy is refreshed. On a connection too slow to answer within about 4 seconds, it opens the saved copy instead.
+- **With no signal**, it opens the last saved copy and says so at the top.
+- Only the app itself is saved. Scans and trip sheets never go into that copy or over the network, and closing the tab still erases them.
+
+The phone may ask for camera access again the first time you open it from the home-screen icon.
 
 ## Privacy
 
@@ -89,12 +97,14 @@ npm test            # unit tests (synthetic data)
 npm run build       # writes index.html from src/ (downloads the OCR model once into build/)
 npm run e2e         # headless Chrome; `npm run e2e -- webkit` for Safari's engine
 npm run eval-real   # scores real samples in training-data/ (prints only pass/fail + counts)
+npm run offline     # loads over localhost, cuts the network, checks the saved copy opens and reads a sheet
 npm run screenshots # regenerates docs/screenshots/ from index.html (fictional data); run after UI changes
 ```
 
 - `src/parse.js`: trip-sheet, AAMVA barcode, and MRZ parsing, plus matching. Pure functions.
 - `src/engines.js`, `src/ocr-worker.js`: zxing (barcodes) and tesseract (OCR, in a Web Worker).
 - `src/app.js`, `src/shell.html`: UI.
+- `src/sw.js`: service worker that keeps a copy of the page for offline use (network first, saved copy as fallback).
 - `build.mjs`: bundles everything into `index.html`, and patches tesseract's Emscripten glue so it doesn't need `eval`.
 
 `training-data/` holds real ID and trip-sheet photos for local testing. It is gitignored and must never be committed or uploaded. To add a trip-sheet test case, put the photo there with a `.txt` file of the same name listing the expected passengers, one `Name (Sex - m/d/yy)` per line. `npm run eval-real` scores it.

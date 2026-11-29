@@ -8,7 +8,8 @@
     "test": "node --test test/*.test.js",
     "e2e": "node test/browser/e2e.mjs",
     "eval-real": "node test/browser/eval-real.mjs",
-    "screenshots": "node test/browser/screenshots.mjs"
+    "screenshots": "node test/browser/screenshots.mjs",
+    "offline": "node test/browser/offline.mjs"
   },
   "dependencies": {
     "tesseract-wasm": "^0.10.0",
