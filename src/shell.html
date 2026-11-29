@@ -109,6 +109,12 @@ pre.report { white-space: pre-wrap; font: 14px/1.55 ui-monospace, Menlo, monospa
 .warn { background: var(--amber-bg); color: var(--amber); border-radius: 12px; padding: 10px 12px; font-size: 14px; font-weight: 600; margin-bottom: 12px; }
 #copy-report { background: var(--yellow); color: var(--on-yellow); border-color: transparent; padding-inline: 28px; }
 
+.howto { max-width: 1200px; margin: 0 auto 12px; padding: 0 16px; font-size: 14px; }
+.howto summary { cursor: pointer; color: var(--primary); font-weight: 700; padding: 8px 0; text-align: center; }
+.howto-cols { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); background: var(--card); border-radius: 16px; padding: 14px 16px; box-shadow: var(--elev1); margin-bottom: 8px; }
+.howto ol { margin: 6px 0 0; padding-left: 20px; }
+.howto li { margin: 3px 0; }
+.howto > .muted { text-align: center; }
 .foot { text-align: center; color: var(--muted); font-size: 13px; padding: 0 16px 28px; }
 .busy::after { content: ""; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; display: inline-block; animation: spin .8s linear infinite; vertical-align: -2px; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -191,6 +197,16 @@ textarea { min-height: 180px; font: 14px/1.5 ui-monospace, Menlo, monospace; res
     <section><h2><span class="dot g"></span>Boarded <span class="n" id="n-ok"></span></h2><ul class="list" id="l-ok"></ul></section>
   </div>
 </main>
+<details class="howto">
+  <summary>Add ID Check to your home screen</summary>
+  <div class="howto-cols">
+    <div><b>iPhone / iPad (Safari)</b>
+      <ol><li>Tap <b>Share</b> (square with an up arrow). On newer iOS, tap <b>•••</b> first, then <b>Share</b>.</li><li>Tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>.</li></ol></div>
+    <div><b>Android (Chrome)</b>
+      <ol><li>Tap the <b>⋮</b> menu (top right).</li><li>Tap <b>Add to Home screen</b> or <b>Install app</b>.</li><li>Tap <b>Add</b> / <b>Install</b>.</li></ol></div>
+  </div>
+  <div class="muted">Opening it from the icon still needs an internet connection; nothing you scan is saved or sent.</div>
+</details>
 <p class="foot">Runs entirely on this device. Nothing is saved or sent — closing the tab erases everything.<br>Scanning does not replace comparing the photo on the ID to the person.</p>
 <dialog id="editor">
   <form id="ed-form" novalidate>

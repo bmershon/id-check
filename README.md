@@ -4,16 +4,24 @@
 
 Check passengers' IDs at the airstair against the trip sheet, the way an airline gate does, without sending anything anywhere.
 
-1. **Trip sheet.** Take a photo of the trip sheet. On-device OCR pulls out every `Name (Female - 3/7/81)` line; multi-leg sheets are de-duplicated into one list. Proof-read or type/paste into the box; plain names (`Jane Doe`, `DOE, JANE`) work too and match on name alone.
-2. **Scan IDs.** Start the scanner and hold each ID in the box:
-   - US/Canadian driver's license or state ID: the PDF417 barcode on the back (name, DOB, sex, expiry, REAL ID flag).
-   - Passport or passport card: the `<<<` machine-readable lines. DOB and expiry are validated by their check digits.
-   
-   Or use **Photo of ID**. Each scan lands in one of four lists:
-   - **Boarded**
-   - **Check these**: name matches but DOB/sex differs, ID expired, or license not REAL ID. Choose *Same person*, *Different person — add*, or *Not flying*.
-   - **Not here yet**: tap *Boarded* if you checked an ID by hand.
-   - **Add to trip**: a scanned ID that isn't on the sheet.
+1. **Trip sheet: who's expected.** Take a photo of the trip sheet.
+   - On-device OCR finds every `Name (Female - 3/7/81)` line. It ignores checkboxes and lists people repeated across legs only once.
+   - If the sheet shows a count like **Pax (24)**, the app checks it found that many and warns if not.
+   - **Paste list** also works, e.g. names from an email. Plain names (`Jane Doe`, `DOE, JANE`) match on name alone.
+   - Tap any name to fix a misread.
+   - **Add passenger** is for someone joining who isn't on the manifest. They're tagged *joining* and don't count against the Pax number.
+2. **Check IDs: who's here.** Nobody counts as boarded until an ID is checked:
+   - **Start scanner** (or **Photo of ID**) reads:
+     - a US/Canadian driver's license or state ID: the PDF417 barcode on the back (name, DOB, sex, expiry, REAL ID flag);
+     - a passport or passport card: the `<<<` lines, with DOB and expiry verified by their check digits.
+   - **Check ID** next to an expected passenger, or **Type in ID**, for an ID the scanner can't read. The form is prefilled from the trip sheet: compare it with the ID, fix anything that differs, and save.
+   - Tap a boarded person's name to correct a misread. Tap their "Trip sheet:" line to correct the sheet.
+
+   Everyone lands in one of four lists:
+   - **Boarded**: the ID matches the trip sheet.
+   - **Check these**: the name matches but DOB or sex differs, the ID is expired, or the license isn't REAL ID. Choose *Same person*, *Different person — add*, or *Not flying*.
+   - **Expected — not checked in**: on the sheet, no ID checked yet.
+   - **Add to trip**: a checked ID that isn't on the manifest, including joining passengers.
 3. **Send to dispatch.** **Copy** gives a ready-to-paste block for the secure email:
 
    ```
@@ -24,7 +32,27 @@ Check passengers' IDs at the airstair against the trip sheet, the way an airline
    John Smith (Male - 1/1/1990)
    ```
 
+   A joining passenger who never shows up is left out: they were never on the manifest.
+
 Intentionally loosely coupled: it reads what any trip sheet prints and writes plain text people can read; no integration with JetInsight or anything else.
+
+## Add it to your home screen
+
+It then opens full-screen from an icon, like an app.
+
+**iPhone / iPad (Safari):**
+1. Open https://bmershon.github.io/id-check/ in **Safari**.
+2. Tap the **Share** button (square with an up arrow). On newer iOS you may need to tap **•••** first, then **Share**.
+3. Scroll down and tap **Add to Home Screen**.
+4. Tap **Add**.
+
+**Android (Chrome):**
+1. Open https://bmershon.github.io/id-check/ in **Chrome**.
+2. Tap the **⋮** menu (top right).
+3. Tap **Add to Home screen** (it may say **Install app**).
+4. Tap **Add** (or **Install**).
+
+The icon still loads the page from the web each time, so you need a connection to open it. The phone may ask for camera access again the first time you open it from the icon.
 
 ## Privacy
 
@@ -51,4 +79,6 @@ npm run eval-real   # scores real samples in training-data/ (prints only pass/fa
 - `src/app.js`, `src/shell.html`: UI.
 - `build.mjs`: bundles everything into `index.html`, and patches tesseract's Emscripten glue so it doesn't need `eval`.
 
-`training-data/` holds real ID and trip-sheet photos for local testing. It is gitignored and must never be committed or uploaded.
+`training-data/` holds real ID and trip-sheet photos for local testing. It is gitignored and must never be committed or uploaded. To add a trip-sheet test case, put the photo there with a `.txt` file of the same name listing the expected passengers, one `Name (Sex - m/d/yy)` per line. `npm run eval-real` scores it.
+
+Trip-sheet OCR reads the whole page plus overlapping strips, straightening each strip first. All the passes then vote per person (see `readSheetImage` in `src/app.js` and `voteSheetReads` in `src/parse.js`).
